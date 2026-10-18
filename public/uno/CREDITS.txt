@@ -1,0 +1,6 @@
+﻿Cartas UNO (sprites CC0 / dominio publico)
+- Origen: https://github.com/celsiusnarhwal/uno
+- Basadas en File:UNO cards deck.svg (Wikimedia, Dmitry Fomin) — CC0
+- WS.png (intercambio): variante propia al estilo del mazo; referencia visual de
+  Wild Swap Hands (CC0 en Wikimedia: File:UNO!_Swap_Hands.jpg).
+- UNO es marca de Mattel; este juego es una recreacion informal para uso personal.

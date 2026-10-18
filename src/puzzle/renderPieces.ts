@@ -1,0 +1,80 @@
+import type { PieceEdges } from '../types'
+import { createPiecePath, piecePad } from './path'
+
+export type PieceBitmap = {
+  id: number
+  canvas: HTMLCanvasElement
+  pad: number
+}
+
+export async function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error(`No se pudo cargar la imagen: ${url}`))
+    img.src = url
+  })
+}
+
+export function generatePieceBitmaps(
+  image: HTMLImageElement,
+  cols: number,
+  rows: number,
+  pieceWidth: number,
+  pieceHeight: number,
+  edgeGrid: PieceEdges[][],
+): PieceBitmap[] {
+  const pad = piecePad(pieceWidth, pieceHeight)
+  const srcW = image.naturalWidth / cols
+  const srcH = image.naturalHeight / rows
+  const bitmaps: PieceBitmap[] = []
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const id = row * cols + col
+      const edges = edgeGrid[row][col]
+      const canvas = document.createElement('canvas')
+      canvas.width = pieceWidth + pad * 2
+      canvas.height = pieceHeight + pad * 2
+      const ctx = canvas.getContext('2d')!
+      ctx.imageSmoothingEnabled = true
+
+      createPiecePath(ctx, pieceWidth, pieceHeight, edges, pad)
+      ctx.save()
+      ctx.clip()
+
+      // Slight overscan so tabs get image content
+      const overX = (pad / pieceWidth) * srcW
+      const overY = (pad / pieceHeight) * srcH
+      ctx.drawImage(
+        image,
+        col * srcW - overX,
+        row * srcH - overY,
+        srcW + overX * 2,
+        srcH + overY * 2,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      )
+      ctx.restore()
+
+      // Outline
+      createPiecePath(ctx, pieceWidth, pieceHeight, edges, pad)
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+
+      // Soft highlight
+      createPiecePath(ctx, pieceWidth, pieceHeight, edges, pad)
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      bitmaps.push({ id, canvas, pad })
+    }
+  }
+
+  return bitmaps
+}

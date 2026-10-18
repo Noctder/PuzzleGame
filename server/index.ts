@@ -1,0 +1,943 @@
+import cors from 'cors'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import fs from 'node:fs'
+import express from 'express'
+import { createServer } from 'http'
+import { Server } from 'socket.io'
+import type {
+  ClientToServerEvents,
+  PieceState,
+  PlayerInfo,
+  RoomSnapshot,
+  ServerToClientEvents,
+} from '../src/types'
+import type { MiniKind } from '../src/games/minitypes'
+import { getBoardOrigin, slotPosition } from '../src/puzzle/snap'
+import {
+  allShipsPlaced,
+  applyBnFire,
+  checkConnect4Winner,
+  dropConnect4,
+  emptyBattleship,
+  emptyConnect4,
+  emptyWyr,
+  initKindState,
+  nextWyr,
+  publicMini,
+  revealWyr,
+  tryPlaceShip,
+  unplaceShip,
+  type MiniRoom,
+} from './mini'
+import { applyUnoDraw, applyUnoPlay, applyUnoRules, rematchUno } from './uno'
+import type { UnoColor, UnoHouseRules } from '../src/games/unoLogic'
+import { DEFAULT_UNO_RULES } from '../src/games/unoLogic'
+
+const PORT = Number(process.env.PORT) || 3001
+const PLAYER_COLORS = ['#ff6b6b', '#4ecdc4', '#ffe66d', '#a29bfe']
+
+type Room = RoomSnapshot & {
+  sockets: Map<string, string> // socketId -> playerId
+}
+
+const rooms = new Map<string, Room>()
+const miniRooms = new Map<string, MiniRoom>()
+
+type StoredImage = {
+  buffer: Buffer
+  mimeType: string
+}
+
+const uploadedImages = new Map<string, StoredImage>()
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+
+function isUploadImageId(imageId: string) {
+  return imageId.startsWith('upload-')
+}
+
+function releaseImage(imageId: string | undefined) {
+  if (!imageId || !isUploadImageId(imageId)) return
+  uploadedImages.delete(imageId)
+}
+
+function releaseRoomImage(room: Room) {
+  releaseImage(room.imageId)
+}
+
+function newUploadId() {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let id = 'upload-'
+  for (let i = 0; i < 10; i++) {
+    id += alphabet[Math.floor(Math.random() * alphabet.length)]
+  }
+  return id
+}
+
+function roomCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let code = ''
+  for (let i = 0; i < 5; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)]
+  }
+  return code
+}
+
+function uniqueRoomCode() {
+  let id = roomCode()
+  while (rooms.has(id) || miniRooms.has(id)) id = roomCode()
+  return id
+}
+
+function createSeededRandom(seed: number) {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 0x100000000
+  }
+}
+
+type Band = { x0: number; x1: number; y0: number; y1: number }
+
+function scatterPieces(
+  cols: number,
+  rows: number,
+  boardWidth: number,
+  boardHeight: number,
+  pieceWidth: number,
+  pieceHeight: number,
+  seed: number,
+): PieceState[] {
+  const rand = createSeededRandom(seed)
+  const pieces: PieceState[] = []
+
+  // Margen del lienzo + pequeño hueco (las piezas cerca del tablero, estilo Jigsaw Explorer)
+  const pad = Math.max(8, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.08))
+  const gap = Math.max(6, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.08))
+  const minX = pad
+  const minY = pad
+  const maxX = boardWidth - pieceWidth - pad
+  const maxY = boardHeight - pieceHeight - pad
+
+  const targetW = cols * pieceWidth
+  const targetH = rows * pieceHeight
+  const originX = (boardWidth - targetW) / 2
+  const originY = (boardHeight - targetH) / 2
+
+  // y/x máximos del top-left de la pieza para quedar 100% fuera del área central
+  const topMaxY = originY - gap - pieceHeight
+  const bottomMinY = originY + targetH + gap
+  const leftMaxX = originX - gap - pieceWidth
+  const rightMinX = originX + targetW + gap
+
+  const wide = boardWidth / boardHeight >= 1.35
+  // En landscape priorizar franjas laterales (aprovecha el ancho)
+  const sideBands: Band[] = [
+    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: maxY },
+    { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: maxY },
+  ]
+  const edgeBands: Band[] = [
+    { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
+    { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
+  ]
+  const bands: Band[] = (wide ? [...sideBands, ...edgeBands] : [...edgeBands, ...sideBands]).filter(
+    (b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2,
+  )
+
+  // Si el puzzle es muy grande y no hay franjas, usar esquinas fuera del centro
+  const fallbackBands: Band[] = [
+    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: Math.min(maxY, topMaxY) },
+    { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
+    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: Math.max(minY, bottomMinY), y1: maxY },
+    { x0: Math.max(minX, rightMinX), x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
+  ].filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
+
+  const pool = bands.length > 0 ? bands : fallbackBands
+  const preferredSides = sideBands.filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const id = row * cols + col
+      let x = minX
+      let y = minY
+
+      if (pool.length > 0) {
+        const useSide = wide && preferredSides.length > 0 && rand() < 0.75
+        const bandList = useSide ? preferredSides : pool
+        const band = bandList[Math.floor(rand() * bandList.length)]
+        x = band.x0 + rand() * (band.x1 - band.x0)
+        y = band.y0 + rand() * (band.y1 - band.y0)
+      }
+
+      pieces.push({
+        id,
+        col,
+        row,
+        x: clamp(x, minX, maxX),
+        y: clamp(y, minY, maxY),
+        rotation: Math.floor(rand() * 4) * 90,
+        groupId: id,
+        locked: false,
+      })
+    }
+  }
+
+  return pieces
+}
+
+function clamp(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v))
+}
+
+function isValidGrid(cols: number, rows: number) {
+  return cols >= 2 && rows >= 2 && cols <= 16 && rows <= 12 && cols * rows <= 160
+}
+
+function normalizeAspect(aspect: number | undefined) {
+  if (!aspect || !Number.isFinite(aspect) || aspect <= 0.2 || aspect > 5) {
+    return 3 / 2
+  }
+  return aspect
+}
+
+function normalizeViewAspect(aspect: number | undefined) {
+  if (!aspect || !Number.isFinite(aspect) || aspect < 0.85 || aspect > 3.2) {
+    return 16 / 9
+  }
+  return aspect
+}
+
+/**
+ * Maximiza el área de armado según dificultad.
+ * Bug anterior: el margen pedía alto de pieza completa y se inflaba sin bajar,
+ * dejando el puzzle minúsculo (sobre todo en fácil / fotos verticales).
+ *
+ * Ahora: bandeja acotada + basada en el lado corto de la pieza (los lados
+ * anchos de la pantalla absorben el resto).
+ */
+function computeBoardMetrics(
+  cols: number,
+  rows: number,
+  imageAspect?: number,
+  viewAspect?: number,
+) {
+  const vAspect = normalizeViewAspect(viewAspect)
+  // El lienzo sigue el aspect del viewport: en landscape móvil
+  // llena el ancho y deja de verse como “columna” con bandas vacías.
+  const boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
+  const boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
+  const aspect = normalizeAspect(imageAspect)
+  const total = cols * rows
+  const wide = boardWidth / boardHeight >= 1.35
+  const boardMin = Math.min(boardWidth, boardHeight)
+
+  const maxTrayRatio =
+    total <= 12 ? 0.1 : total <= 24 ? 0.12 : total <= 50 ? 0.14 : total <= 100 ? 0.16 : 0.18
+  const maxTray = boardMin * maxTrayRatio
+
+  // Landscape: más margen lateral (piezas) y menos arriba/abajo → piezas más grandes
+  let trayX = boardMin * Math.min(wide ? 0.12 : 0.08, maxTrayRatio)
+  let trayY = boardMin * Math.min(wide ? 0.05 : 0.08, maxTrayRatio)
+  let pieceWidth = 28
+  let pieceHeight = 28
+
+  for (let attempt = 0; attempt < 14; attempt++) {
+    const availW = Math.max(240, boardWidth - trayX * 2)
+    const availH = Math.max(240, boardHeight - trayY * 2)
+
+    let targetW: number
+    let targetH: number
+    if (aspect >= availW / availH) {
+      targetW = availW
+      targetH = availW / aspect
+    } else {
+      targetH = availH
+      targetW = availH * aspect
+    }
+
+    pieceWidth = Math.max(28, Math.floor(targetW / cols))
+    pieceHeight = Math.max(28, Math.floor(targetH / rows))
+
+    const needed = Math.ceil(Math.min(pieceWidth, pieceHeight) * 1.08 + 8)
+    const nextTrayY = clamp(needed, 28, maxTray)
+    const nextTrayX = clamp(needed * (wide ? 1.35 : 1), 36, maxTray * (wide ? 1.6 : 1))
+
+    if (Math.abs(nextTrayX - trayX) < 1.5 && Math.abs(nextTrayY - trayY) < 1.5) {
+      trayX = nextTrayX
+      trayY = nextTrayY
+      break
+    }
+    trayX = nextTrayX
+    trayY = nextTrayY
+  }
+
+  {
+    const availW = Math.max(240, boardWidth - trayX * 2)
+    const availH = Math.max(240, boardHeight - trayY * 2)
+    let targetW: number
+    let targetH: number
+    if (aspect >= availW / availH) {
+      targetW = availW
+      targetH = availW / aspect
+    } else {
+      targetH = availH
+      targetW = availH * aspect
+    }
+    pieceWidth = Math.max(28, Math.floor(targetW / cols))
+    pieceHeight = Math.max(28, Math.floor(targetH / rows))
+  }
+
+  return { boardWidth, boardHeight, pieceWidth, pieceHeight }
+}
+
+function buildPuzzleLayout(
+  cols: number,
+  rows: number,
+  imageAspect?: number,
+  viewAspect?: number,
+) {
+  const metrics = computeBoardMetrics(cols, rows, imageAspect, viewAspect)
+  const seed = Math.floor(Math.random() * 1_000_000_000)
+  return {
+    ...metrics,
+    seed,
+    pieces: scatterPieces(
+      cols,
+      rows,
+      metrics.boardWidth,
+      metrics.boardHeight,
+      metrics.pieceWidth,
+      metrics.pieceHeight,
+      seed,
+    ),
+  }
+}
+
+/** Reajusta el tablero al viewport sin reiniciar la partida. */
+function adaptPiecesToMetrics(
+  pieces: PieceState[],
+  cols: number,
+  rows: number,
+  old: { boardWidth: number; boardHeight: number; pieceWidth: number; pieceHeight: number },
+  next: { boardWidth: number; boardHeight: number; pieceWidth: number; pieceHeight: number },
+): PieceState[] {
+  const sx = next.boardWidth / old.boardWidth
+  const sy = next.boardHeight / old.boardHeight
+  const { originX, originY } = getBoardOrigin(
+    next.boardWidth,
+    next.boardHeight,
+    cols,
+    rows,
+    next.pieceWidth,
+    next.pieceHeight,
+  )
+  const pad = 4
+
+  return pieces.map((p) => {
+    if (p.locked) {
+      const slot = slotPosition(p, originX, originY, next.pieceWidth, next.pieceHeight)
+      return { ...p, x: slot.x, y: slot.y }
+    }
+    return {
+      ...p,
+      x: clamp(p.x * sx, pad, next.boardWidth - next.pieceWidth - pad),
+      y: clamp(p.y * sy, pad, next.boardHeight - next.pieceHeight - pad),
+    }
+  })
+}
+
+function publicRoom(room: Room): RoomSnapshot {
+  const { sockets: _sockets, ...rest } = room
+  return rest
+}
+
+const app = express()
+app.use(cors())
+app.get('/health', (_req, res) => {
+  res.json({ ok: true })
+})
+
+app.post(
+  '/api/images',
+  express.raw({ type: ['image/jpeg', 'application/octet-stream'], limit: '2mb' }),
+  (req, res) => {
+    try {
+      const body = req.body
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ error: 'No se recibió ninguna imagen.' })
+        return
+      }
+      if (body.length > MAX_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'La imagen comprimida supera 2 MB.' })
+        return
+      }
+
+      const id = newUploadId()
+      uploadedImages.set(id, {
+        buffer: body,
+        mimeType: 'image/jpeg',
+      })
+      res.json({ id, url: `/api/images/${id}` })
+    } catch {
+      res.status(500).json({ error: 'No se pudo guardar la imagen.' })
+    }
+  },
+)
+
+app.get('/api/images/:id', (req, res) => {
+  const id = req.params.id
+  const stored = uploadedImages.get(id)
+  if (!stored) {
+    res.status(404).json({ error: 'Imagen no encontrada.' })
+    return
+  }
+  res.setHeader('Content-Type', stored.mimeType)
+  res.setHeader('Cache-Control', 'public, max-age=3600')
+  res.send(stored.buffer)
+})
+
+const httpServer = createServer(app)
+const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+  cors: { origin: '*' },
+})
+
+function emitMiniRoom(room: MiniRoom) {
+  if (room.kind === 'battleship' || room.kind === 'uno') {
+    for (const [socketId, playerId] of room.sockets) {
+      io.to(socketId).emit('miniRoomUpdated', publicMini(room, playerId))
+    }
+    return
+  }
+  io.to(room.roomId).emit('miniRoomUpdated', publicMini(room))
+}
+
+io.on('connection', (socket) => {
+  let currentRoomId: string | null = null
+  let currentPlayerId: string | null = null
+  let inMini = false
+
+  socket.on('createRoom', (payload, ack) => {
+    try {
+      const { playerName, imageId, imageUrl, cols, rows } = payload
+      const imageAspect = normalizeAspect(payload.imageAspect)
+      const viewAspect = normalizeViewAspect(payload.viewAspect)
+      if (!playerName?.trim()) {
+        ack({ ok: false, error: 'Pon un nombre para jugar.' })
+        return
+      }
+      if (!isValidGrid(cols, rows)) {
+        ack({ ok: false, error: 'El tamaño del puzzle no es válido.' })
+        return
+      }
+
+      const id = uniqueRoomCode()
+      inMini = false
+
+      const layout = buildPuzzleLayout(cols, rows, imageAspect, viewAspect)
+      const playerId = socket.id
+
+      const player: PlayerInfo = {
+        id: playerId,
+        name: playerName.trim().slice(0, 20),
+        color: PLAYER_COLORS[0],
+      }
+
+      const room: Room = {
+        roomId: id,
+        imageId,
+        imageUrl,
+        imageAspect,
+        viewAspect,
+        cols,
+        rows,
+        ...layout,
+        players: [player],
+        hostId: playerId,
+        started: false,
+        completed: false,
+        sockets: new Map([[socket.id, playerId]]),
+      }
+
+      rooms.set(id, room)
+      currentRoomId = id
+      currentPlayerId = playerId
+      socket.join(id)
+      ack({ ok: true, room: publicRoom(room) })
+      io.to(id).emit('roomUpdated', publicRoom(room))
+    } catch {
+      ack({ ok: false, error: 'No se pudo crear la sala.' })
+    }
+  })
+
+  socket.on('joinRoom', (payload, ack) => {
+    try {
+      const roomId = payload.roomId.trim().toUpperCase()
+      const room = rooms.get(roomId)
+      if (!room) {
+        ack({ ok: false, error: 'No existe esa sala.' })
+        return
+      }
+      if (room.players.length >= 2) {
+        ack({ ok: false, error: 'La sala ya está llena (máximo 2).' })
+        return
+      }
+      if (!payload.playerName?.trim()) {
+        ack({ ok: false, error: 'Pon un nombre para jugar.' })
+        return
+      }
+
+      const playerId = socket.id
+      const player: PlayerInfo = {
+        id: playerId,
+        name: payload.playerName.trim().slice(0, 20),
+        color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
+      }
+
+      room.players.push(player)
+      room.sockets.set(socket.id, playerId)
+      currentRoomId = roomId
+      currentPlayerId = playerId
+      inMini = false
+      socket.join(roomId)
+
+      if (room.players.length === 2) {
+        room.started = true
+      }
+
+      ack({ ok: true, room: publicRoom(room) })
+      io.to(roomId).emit('roomUpdated', publicRoom(room))
+    } catch {
+      ack({ ok: false, error: 'No se pudo unir a la sala.' })
+    }
+  })
+
+  socket.on('createMiniRoom', (payload, ack) => {
+    try {
+      const kind = payload.kind as MiniKind
+      if (!['connect4', 'battleship', 'wyr', 'uno'].includes(kind)) {
+        ack({ ok: false, error: 'Juego no válido.' })
+        return
+      }
+      if (!payload.playerName?.trim()) {
+        ack({ ok: false, error: 'Pon un nombre para jugar.' })
+        return
+      }
+
+      const id = uniqueRoomCode()
+      const playerId = socket.id
+      const player: PlayerInfo = {
+        id: playerId,
+        name: payload.playerName.trim().slice(0, 20),
+        color: PLAYER_COLORS[0],
+      }
+      const players = [player]
+      const room: MiniRoom = {
+        roomId: id,
+        kind,
+        players,
+        hostId: playerId,
+        started: false,
+        sockets: new Map([[socket.id, playerId]]),
+        ...initKindState(kind, players),
+      }
+      miniRooms.set(id, room)
+      currentRoomId = id
+      currentPlayerId = playerId
+      inMini = true
+      socket.join(id)
+      ack({ ok: true, room: publicMini(room, playerId) })
+      emitMiniRoom(room)
+    } catch {
+      ack({ ok: false, error: 'No se pudo crear la sala.' })
+    }
+  })
+
+  socket.on('joinMiniRoom', (payload, ack) => {
+    try {
+      const roomId = payload.roomId.trim().toUpperCase()
+      const room = miniRooms.get(roomId)
+      if (!room) {
+        ack({ ok: false, error: 'No existe esa sala.' })
+        return
+      }
+      if (room.players.length >= 2) {
+        ack({ ok: false, error: 'La sala ya está llena (máximo 2).' })
+        return
+      }
+      if (!payload.playerName?.trim()) {
+        ack({ ok: false, error: 'Pon un nombre para jugar.' })
+        return
+      }
+
+      const playerId = socket.id
+      const player: PlayerInfo = {
+        id: playerId,
+        name: payload.playerName.trim().slice(0, 20),
+        color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
+      }
+      room.players.push(player)
+      room.sockets.set(socket.id, playerId)
+      Object.assign(room, initKindState(room.kind, room.players))
+      room.started = true
+      currentRoomId = roomId
+      currentPlayerId = playerId
+      inMini = true
+      socket.join(roomId)
+      ack({ ok: true, room: publicMini(room, playerId) })
+      emitMiniRoom(room)
+    } catch {
+      ack({ ok: false, error: 'No se pudo unir a la sala.' })
+    }
+  })
+
+  socket.on('miniStart', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || room.hostId !== currentPlayerId) return
+    room.started = true
+    emitMiniRoom(room)
+  })
+
+  socket.on('c4Move', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.c4 || !room.started || room.c4.winner) return
+    const mark = room.c4.marks[currentPlayerId]
+    if (!mark || room.c4.turn !== mark) return
+    const idx = dropConnect4(room.c4.board, payload.col, mark)
+    if (idx === null) return
+    const winner = checkConnect4Winner(room.c4.board, idx)
+    room.c4.winner = winner
+    if (winner === 'R' || winner === 'Y') {
+      const winnerId = Object.entries(room.c4.marks).find(([, m]) => m === winner)?.[0]
+      if (winnerId) room.c4.scores[winnerId] = (room.c4.scores[winnerId] ?? 0) + 1
+    }
+    if (!winner) room.c4.turn = mark === 'R' ? 'Y' : 'R'
+    emitMiniRoom(room)
+  })
+
+  socket.on('c4Rematch', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.c4) return
+    const scores = { ...room.c4.scores }
+    const marks = { ...room.c4.marks }
+    room.c4 = { ...emptyConnect4(room.players), scores, marks }
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnPlace', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull || room.bnFull.phase !== 'placing') return
+    const board = room.bnFull.boards[currentPlayerId]
+    if (!board) return
+    if (
+      !tryPlaceShip(
+        board,
+        payload.shipId,
+        payload.row,
+        payload.col,
+        payload.horizontal,
+        room.bnFull.size,
+      )
+    ) {
+      return
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnUnplace', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull || room.bnFull.phase !== 'placing') return
+    const board = room.bnFull.boards[currentPlayerId]
+    if (!board) return
+    if (!unplaceShip(board, payload.shipId)) return
+    board.ready = false
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnReady', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull || room.bnFull.phase !== 'placing') return
+    const board = room.bnFull.boards[currentPlayerId]
+    if (!board || !allShipsPlaced(board)) return
+    board.ready = true
+    const ids = room.players.map((p) => p.id)
+    if (ids.length === 2 && ids.every((id) => room.bnFull!.boards[id]?.ready)) {
+      room.bnFull.phase = 'battle'
+      room.bnFull.turnPlayerId = ids[0]
+      room.bnFull.lastShot = null
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnFire', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull) return
+    if (!applyBnFire(room.bnFull, currentPlayerId, payload.row, payload.col)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnRematch', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull) return
+    const scores = { ...room.bnFull.scores }
+    room.bnFull = emptyBattleship(room.players)
+    room.bnFull.scores = scores
+    emitMiniRoom(room)
+  })
+
+  socket.on('wyrVote', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.wyr || !room.started || room.wyr.revealed || room.wyr.phase !== 'playing') return
+    room.wyr.votes[currentPlayerId] = payload.choice
+    const ids = room.players.map((p) => p.id)
+    if (ids.length === 2 && room.wyr.votes[ids[0]] && room.wyr.votes[ids[1]]) {
+      room.wyr = revealWyr(room.wyr, room.players)
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('wyrNext', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.wyr || room.wyr.phase !== 'playing') return
+    room.wyr = nextWyr(room.wyr, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('wyrRestart', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.wyr) return
+    room.wyr = emptyWyr(room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('unoPlay', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.unoFull || !room.started) return
+    const color = payload.color as UnoColor | undefined
+    const ids =
+      Array.isArray(payload.cardIds) && payload.cardIds.length
+        ? payload.cardIds
+        : payload.cardId
+          ? [payload.cardId]
+          : []
+    if (!applyUnoPlay(room.unoFull, currentPlayerId, ids, color)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('unoDraw', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.unoFull || !room.started) return
+    if (!applyUnoDraw(room.unoFull, currentPlayerId)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('unoRematch', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.unoFull) return
+    room.unoFull = rematchUno(room.unoFull, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('unoSetRules', (payload) => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.unoFull) return
+    const cur = room.unoFull.rules ?? DEFAULT_UNO_RULES
+    const next: UnoHouseRules = {
+      stackPlus: Boolean(payload?.stackPlus ?? cur.stackPlus),
+      insane: Boolean(payload?.insane ?? cur.insane),
+      swapCard: Boolean(payload?.swapCard ?? cur.swapCard),
+    }
+    room.unoFull = applyUnoRules(room.unoFull, room.players, next)
+    room.started = true
+    emitMiniRoom(room)
+  })
+
+  socket.on('startGame', () => {
+    if (!currentRoomId) return
+    const room = rooms.get(currentRoomId)
+    if (!room || room.hostId !== currentPlayerId) return
+    room.started = true
+    io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
+  })
+
+  socket.on('restartPuzzle', () => {
+    if (!currentRoomId) return
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+
+    const layout = buildPuzzleLayout(room.cols, room.rows, room.imageAspect, room.viewAspect)
+    Object.assign(room, layout, { completed: false, started: true })
+    io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
+  })
+
+  socket.on('adaptView', (payload) => {
+    if (!currentRoomId) return
+    const room = rooms.get(currentRoomId)
+    if (!room || !room.started) return
+
+    const viewAspect = normalizeViewAspect(payload.viewAspect)
+    if (Math.abs(viewAspect - room.viewAspect) < 0.03) return
+
+    const old = {
+      boardWidth: room.boardWidth,
+      boardHeight: room.boardHeight,
+      pieceWidth: room.pieceWidth,
+      pieceHeight: room.pieceHeight,
+    }
+    const metrics = computeBoardMetrics(room.cols, room.rows, room.imageAspect, viewAspect)
+    if (
+      Math.abs(metrics.boardWidth - old.boardWidth) < 16 &&
+      Math.abs(metrics.boardHeight - old.boardHeight) < 16 &&
+      Math.abs(metrics.pieceWidth - old.pieceWidth) < 2 &&
+      Math.abs(metrics.pieceHeight - old.pieceHeight) < 2
+    ) {
+      room.viewAspect = viewAspect
+      return
+    }
+
+    const pieces = adaptPiecesToMetrics(room.pieces, room.cols, room.rows, old, metrics)
+    Object.assign(room, metrics, { viewAspect, pieces })
+    io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
+  })
+
+  socket.on('changePuzzle', (payload) => {
+    if (!currentRoomId) return
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+    if (!isValidGrid(payload.cols, payload.rows)) return
+    if (!payload.imageUrl?.trim() || !payload.imageId?.trim()) return
+
+    const previousImageId = room.imageId
+    const imageAspect = normalizeAspect(payload.imageAspect)
+    const viewAspect = normalizeViewAspect(payload.viewAspect ?? room.viewAspect)
+    const layout = buildPuzzleLayout(payload.cols, payload.rows, imageAspect, viewAspect)
+    Object.assign(room, layout, {
+      imageId: payload.imageId,
+      imageUrl: payload.imageUrl,
+      imageAspect,
+      viewAspect,
+      cols: payload.cols,
+      rows: payload.rows,
+      completed: false,
+      started: true,
+    })
+
+    if (previousImageId !== payload.imageId) {
+      releaseImage(previousImageId)
+    }
+
+    io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
+  })
+
+  socket.on('updatePieces', (payload) => {
+    if (!currentRoomId || !currentPlayerId) return
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+
+    room.pieces = payload.pieces
+    if (payload.completed) room.completed = true
+
+    socket.to(currentRoomId).emit('piecesUpdated', {
+      pieces: room.pieces,
+      completed: room.completed,
+      fromId: currentPlayerId,
+    })
+  })
+
+  socket.on('cursorMove', (payload) => {
+    if (!currentRoomId || !currentPlayerId) return
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+    const player = room.players.find((p) => p.id === currentPlayerId)
+    if (!player) return
+
+    socket.to(currentRoomId).emit('playerCursor', {
+      playerId: currentPlayerId,
+      x: payload.x,
+      y: payload.y,
+      color: player.color,
+    })
+  })
+
+  socket.on('disconnect', () => {
+    if (!currentRoomId) return
+
+    if (inMini) {
+      const room = miniRooms.get(currentRoomId)
+      if (!room) return
+      room.sockets.delete(socket.id)
+      room.players = room.players.filter((p) => p.id !== currentPlayerId)
+      if (room.players.length === 0) {
+        miniRooms.delete(currentRoomId)
+        return
+      }
+      if (room.hostId === currentPlayerId) room.hostId = room.players[0].id
+      Object.assign(room, initKindState(room.kind, room.players))
+      room.started = room.players.length === 2
+      emitMiniRoom(room)
+      return
+    }
+
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+
+    room.sockets.delete(socket.id)
+    room.players = room.players.filter((p) => p.id !== currentPlayerId)
+
+    if (room.players.length === 0) {
+      releaseRoomImage(room)
+      rooms.delete(currentRoomId)
+      return
+    }
+
+    if (room.hostId === currentPlayerId) {
+      room.hostId = room.players[0].id
+    }
+
+    io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
+    if (currentPlayerId) {
+      io.to(currentRoomId).emit('playerLeft', { playerId: currentPlayerId })
+    }
+  })
+})
+
+// En producción: un solo proceso sirve API + cliente (mismo origen → Socket.IO sin proxy)
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const distPath = path.resolve(__dirname, '..', 'dist')
+if (fs.existsSync(distPath)) {
+  app.use(express.static(distPath))
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next()
+      return
+    }
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/socket.io') ||
+      req.path === '/health'
+    ) {
+      next()
+      return
+    }
+    res.sendFile(path.join(distPath, 'index.html'))
+  })
+  console.log(`Serving client from ${distPath}`)
+}
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Puzzle server listening on http://0.0.0.0:${PORT}`)
+})

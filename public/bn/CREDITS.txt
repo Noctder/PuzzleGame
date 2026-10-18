@@ -1,0 +1,12 @@
+﻿Batalla naval — assets (uso libre)
+
+- Fondo océano: foto Unsplash (uso libre Unsplash License)
+  https://unsplash.com/photos/ (ocean aerial)
+- Barcos, explosiones, bala, cascos: Kenney.nl «Pirate Pack» — CC0
+  https://kenney.nl/assets/pirate-pack
+- Texturas de agua alternativas: Hazmat Harry — OpenGameArt CC0
+  «Seamless water tiles»
+- SFX agua (splash): rubberduck — OpenGameArt CC0
+  «40 CC0 water / splash / slime SFX»
+- SFX impacto / explosión: Kenney.nl «Sci-Fi Sounds» — CC0
+  https://kenney.nl/assets/sci-fi-sounds

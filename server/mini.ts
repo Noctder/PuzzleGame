@@ -1,0 +1,419 @@
+import type { PlayerInfo } from '../src/types'
+import type {
+  BnCell,
+  BnPublicState,
+  BnShipDef,
+  BnShotResult,
+  BnState,
+  C4Cell,
+  C4State,
+  MiniKind,
+  MiniRoomSnapshot,
+  WyrState,
+} from '../src/games/minitypes'
+import { WYR_QUESTIONS } from '../src/games/wyrQuestions'
+
+import type { UnoState } from '../src/games/unoLogic'
+import { emptyUno, publicUno } from './uno'
+
+export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno'> & {
+  sockets: Map<string, string>
+  /** Estado completo de batalla naval (con flotas ocultas) */
+  bnFull?: BnState
+  /** Estado completo de ¡Uno! (manos ocultas) */
+  unoFull?: UnoState
+}
+
+export const C4_COLS = 7
+export const C4_ROWS = 6
+export const BN_SIZE = 8
+export const BN_FLEET_LENGTHS = [4, 3, 3, 2] as const
+
+export function emptyConnect4(players: PlayerInfo[]): C4State {
+  const marks: Record<string, 'R' | 'Y'> = {}
+  const scores: Record<string, number> = {}
+  if (players[0]) {
+    marks[players[0].id] = 'R'
+    scores[players[0].id] = 0
+  }
+  if (players[1]) {
+    marks[players[1].id] = 'Y'
+    scores[players[1].id] = 0
+  }
+  return {
+    board: Array(C4_COLS * C4_ROWS).fill('') as C4Cell[],
+    turn: 'R',
+    marks,
+    winner: null,
+    scores,
+  }
+}
+
+function defaultFleet(): BnShipDef[] {
+  const ids = ['s4', 's3a', 's3b', 's2']
+  return BN_FLEET_LENGTHS.map((length, i) => ({
+    id: ids[i],
+    length,
+    cells: null,
+  }))
+}
+
+export function emptyBattleship(players: PlayerInfo[]): BnState {
+  const scores: Record<string, number> = {}
+  const boards: BnState['boards'] = {}
+  for (const p of players) {
+    scores[p.id] = 0
+    boards[p.id] = {
+      ships: defaultFleet(),
+      shots: {},
+      ready: false,
+    }
+  }
+  return {
+    phase: 'placing',
+    size: BN_SIZE,
+    turnPlayerId: players[0]?.id ?? null,
+    winnerId: null,
+    scores,
+    boards,
+    lastShot: null,
+  }
+}
+
+export function emptyWyr(players: PlayerInfo[]): WyrState {
+  const votes: Record<string, 'a' | 'b' | null> = {}
+  for (const p of players) votes[p.id] = null
+  const q = WYR_QUESTIONS[0]
+  return {
+    questionIndex: 0,
+    question: q,
+    votes,
+    revealed: false,
+    total: WYR_QUESTIONS.length,
+    matches: 0,
+    answered: 0,
+    streak: 0,
+    bestStreak: 0,
+    history: [],
+    phase: 'playing',
+  }
+}
+
+export function initKindState(kind: MiniKind, players: PlayerInfo[]) {
+  if (kind === 'connect4') {
+    return { c4: emptyConnect4(players), bnFull: undefined, unoFull: undefined, wyr: undefined }
+  }
+  if (kind === 'battleship') {
+    return { bnFull: emptyBattleship(players), c4: undefined, unoFull: undefined, wyr: undefined }
+  }
+  if (kind === 'uno') {
+    return { unoFull: emptyUno(players), c4: undefined, bnFull: undefined, wyr: undefined }
+  }
+  return { wyr: emptyWyr(players), bnFull: undefined, c4: undefined, unoFull: undefined }
+}
+
+export function dropConnect4(
+  board: C4Cell[],
+  col: number,
+  mark: 'R' | 'Y',
+): number | null {
+  if (col < 0 || col >= C4_COLS) return null
+  for (let row = C4_ROWS - 1; row >= 0; row--) {
+    const i = row * C4_COLS + col
+    if (!board[i]) {
+      board[i] = mark
+      return i
+    }
+  }
+  return null
+}
+
+export function checkConnect4Winner(board: C4Cell[], lastIndex: number): 'R' | 'Y' | 'draw' | null {
+  const mark = board[lastIndex]
+  if (!mark) return null
+  const col = lastIndex % C4_COLS
+  const row = Math.floor(lastIndex / C4_COLS)
+
+  const dirs: [number, number][] = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1],
+  ]
+
+  for (const [dr, dc] of dirs) {
+    let count = 1
+    for (const sign of [1, -1]) {
+      for (let step = 1; step < 4; step++) {
+        const r = row + dr * sign * step
+        const c = col + dc * sign * step
+        if (r < 0 || r >= C4_ROWS || c < 0 || c >= C4_COLS) break
+        if (board[r * C4_COLS + c] !== mark) break
+        count++
+      }
+    }
+    if (count >= 4) return mark
+  }
+
+  if (board.every((c) => c)) return 'draw'
+  return null
+}
+
+function cellKey(row: number, col: number) {
+  return `${row},${col}`
+}
+
+function shipOccupies(ships: BnShipDef[]): Set<string> {
+  const set = new Set<string>()
+  for (const s of ships) {
+    if (!s.cells) continue
+    for (const c of s.cells) set.add(cellKey(c.row, c.col))
+  }
+  return set
+}
+
+export function tryPlaceShip(
+  board: BnState['boards'][string],
+  shipId: string,
+  row: number,
+  col: number,
+  horizontal: boolean,
+  size: number,
+): boolean {
+  if (board.ready) return false
+  const ship = board.ships.find((s) => s.id === shipId)
+  if (!ship) return false
+
+  const cells: { row: number; col: number }[] = []
+  for (let i = 0; i < ship.length; i++) {
+    const r = horizontal ? row : row + i
+    const c = horizontal ? col + i : col
+    if (r < 0 || r >= size || c < 0 || c >= size) return false
+    cells.push({ row: r, col: c })
+  }
+
+  const occupied = shipOccupies(board.ships.filter((s) => s.id !== shipId))
+  for (const cell of cells) {
+    if (occupied.has(cellKey(cell.row, cell.col))) return false
+  }
+
+  ship.cells = cells
+  return true
+}
+
+export function unplaceShip(board: BnState['boards'][string], shipId: string): boolean {
+  if (board.ready) return false
+  const ship = board.ships.find((s) => s.id === shipId)
+  if (!ship) return false
+  ship.cells = null
+  return true
+}
+
+export function allShipsPlaced(board: BnState['boards'][string]) {
+  return board.ships.every((s) => s.cells && s.cells.length === s.length)
+}
+
+function buildGrid(
+  size: number,
+  ships: BnShipDef[] | null,
+  shots: Record<string, 'hit' | 'miss'>,
+): BnCell[] {
+  const grid: BnCell[] = Array(size * size).fill('')
+  if (ships) {
+    for (const s of ships) {
+      if (!s.cells) continue
+      for (const c of s.cells) {
+        grid[c.row * size + c.col] = 'ship'
+      }
+    }
+  }
+  for (const [key, result] of Object.entries(shots)) {
+    const [rs, cs] = key.split(',')
+    const r = Number(rs)
+    const c = Number(cs)
+    const i = r * size + c
+    if (result === 'hit') grid[i] = 'hit'
+    else grid[i] = 'miss'
+  }
+  return grid
+}
+
+function fireAt(
+  target: BnState['boards'][string],
+  row: number,
+  col: number,
+): BnShotResult | null {
+  const key = cellKey(row, col)
+  if (target.shots[key]) return null
+
+  const occupied = shipOccupies(target.ships)
+  if (!occupied.has(key)) {
+    target.shots[key] = 'miss'
+    return 'miss'
+  }
+
+  target.shots[key] = 'hit'
+  const hitShip = target.ships.find((s) =>
+    s.cells?.some((c) => c.row === row && c.col === col),
+  )
+  if (hitShip && isShipSunk(hitShip, target.shots)) return 'sunk'
+  return 'hit'
+}
+
+function isShipSunk(
+  ship: BnShipDef,
+  shots: Record<string, 'hit' | 'miss'>,
+): boolean {
+  return Boolean(
+    ship.cells &&
+      ship.cells.length === ship.length &&
+      ship.cells.every((c) => shots[cellKey(c.row, c.col)] === 'hit'),
+  )
+}
+
+export function allShipsSunk(board: BnState['boards'][string]) {
+  return board.ships.every((s) => isShipSunk(s, board.shots))
+}
+
+/** Barcos completamente hundidos (para revelarlos al atacante). */
+function sunkShipsPublic(board: BnState['boards'][string] | undefined): BnShipDef[] {
+  if (!board) return []
+  return board.ships
+    .filter((s) => isShipSunk(s, board.shots))
+    .map((s) => ({ ...s, cells: s.cells ? [...s.cells] : null }))
+}
+
+export function applyBnFire(
+  state: BnState,
+  attackerId: string,
+  row: number,
+  col: number,
+): boolean {
+  if (state.phase !== 'battle' || state.turnPlayerId !== attackerId) return false
+  if (row < 0 || col < 0 || row >= state.size || col >= state.size) return false
+
+  const defenderId = Object.keys(state.boards).find((id) => id !== attackerId)
+  if (!defenderId) return false
+  const target = state.boards[defenderId]
+  const result = fireAt(target, row, col)
+  if (!result) return false
+
+  state.lastShot = { by: attackerId, row, col, result }
+
+  if (allShipsSunk(target)) {
+    state.phase = 'finished'
+    state.winnerId = attackerId
+    state.scores[attackerId] = (state.scores[attackerId] ?? 0) + 1
+    return true
+  }
+
+  // Tras un toque/hundimiento se mantiene el turno; agua → cambia
+  if (result === 'miss') {
+    state.turnPlayerId = defenderId
+  }
+  return true
+}
+
+export function publicBattleship(room: MiniRoom, viewerId: string): MiniRoomSnapshot {
+  const { sockets: _s, bnFull, ...rest } = room
+  const full = bnFull
+  if (!full) {
+    return { ...rest, bn: undefined }
+  }
+
+  const me = full.boards[viewerId]
+  const opponentId = room.players.map((p) => p.id).find((id) => id !== viewerId)
+  const opp = opponentId ? full.boards[opponentId] : undefined
+
+  // Disparos que YO hice al enemigo = shots en el tablero del rival
+  const myShotsOnEnemy = opp?.shots ?? {}
+  // Disparos que el rival me hizo = shots en MI tablero
+  const shotsOnMe = me?.shots ?? {}
+
+  const bn: BnPublicState = {
+    phase: full.phase,
+    size: full.size,
+    turnPlayerId: full.turnPlayerId,
+    winnerId: full.winnerId,
+    scores: { ...full.scores },
+    meReady: me?.ready ?? false,
+    opponentReady: opp?.ready ?? false,
+    myShips: me ? me.ships.map((s) => ({ ...s, cells: s.cells ? [...s.cells] : null })) : [],
+    myGrid: buildGrid(full.size, me?.ships ?? null, shotsOnMe),
+    enemyGrid: buildGrid(full.size, null, myShotsOnEnemy),
+    enemySunkShips: sunkShipsPublic(opp),
+    lastShot: full.lastShot,
+  }
+
+  return { ...rest, bn }
+}
+
+export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot {
+  if (room.kind === 'battleship' && viewerId) {
+    return publicBattleship(room, viewerId)
+  }
+  if (room.kind === 'uno' && viewerId && room.unoFull) {
+    const { sockets: _s, bnFull: _b, unoFull, ...rest } = room
+    return { ...rest, uno: publicUno(unoFull, viewerId) }
+  }
+  const { sockets: _s, bnFull: _b, unoFull: _u, ...rest } = room
+  return rest
+}
+
+export function revealWyr(state: WyrState, players: PlayerInfo[]): WyrState {
+  const ids = players.map((p) => p.id)
+  const v0 = state.votes[ids[0]]
+  const v1 = state.votes[ids[1]]
+  if (!v0 || !v1 || state.revealed) return { ...state, revealed: true }
+
+  const matched = v0 === v1
+  const streak = matched ? state.streak + 1 : 0
+  const votes: Record<string, 'a' | 'b'> = {
+    [ids[0]]: v0,
+    [ids[1]]: v1,
+  }
+
+  const matches = (state.matches ?? 0) + (matched ? 1 : 0)
+  const answered = (state.answered ?? 0) + 1
+  const bestStreak = Math.max(state.bestStreak ?? 0, streak)
+
+  return {
+    ...state,
+    revealed: true,
+    matches,
+    answered,
+    streak,
+    bestStreak,
+    history: [
+      ...(state.history ?? []),
+      {
+        questionId: state.question.id,
+        aLabel: state.question.a,
+        bLabel: state.question.b,
+        votes,
+        matched,
+      },
+    ],
+    phase: state.phase ?? 'playing',
+  }
+}
+
+export function nextWyr(state: WyrState, players: PlayerInfo[]): WyrState {
+  if (state.phase === 'finished' || !state.revealed) return state
+
+  if (state.questionIndex >= state.total - 1) {
+    return { ...state, phase: 'finished' }
+  }
+
+  const nextIndex = state.questionIndex + 1
+  const votes: Record<string, 'a' | 'b' | null> = {}
+  for (const p of players) votes[p.id] = null
+  return {
+    ...state,
+    questionIndex: nextIndex,
+    question: WYR_QUESTIONS[nextIndex],
+    votes,
+    revealed: false,
+    total: WYR_QUESTIONS.length,
+  }
+}

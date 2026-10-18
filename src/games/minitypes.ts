@@ -1,0 +1,154 @@
+import type { PlayerInfo } from '../types'
+
+export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno'
+
+export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
+
+export type MiniLobbySnapshot = {
+  roomId: string
+  kind: MiniKind
+  players: PlayerInfo[]
+  hostId: string
+  started: boolean
+}
+
+export type C4Cell = '' | 'R' | 'Y'
+
+export type C4State = {
+  board: C4Cell[]
+  turn: 'R' | 'Y'
+  marks: Record<string, 'R' | 'Y'>
+  winner: 'R' | 'Y' | 'draw' | null
+  scores: Record<string, number>
+}
+
+export type BnShipDef = {
+  id: string
+  length: number
+  /** Celdas ocupadas; null si aún no colocado */
+  cells: { row: number; col: number }[] | null
+}
+
+export type BnShotResult = 'hit' | 'miss' | 'sunk'
+
+/** Estado interno completo (servidor). No se manda tal cual al rival. */
+export type BnState = {
+  phase: 'placing' | 'battle' | 'finished'
+  size: number
+  turnPlayerId: string | null
+  winnerId: string | null
+  scores: Record<string, number>
+  boards: Record<
+    string,
+    {
+      ships: BnShipDef[]
+      /** Disparos recibidos: "r,c" → hit | miss */
+      shots: Record<string, 'hit' | 'miss'>
+      ready: boolean
+    }
+  >
+  lastShot: {
+    by: string
+    row: number
+    col: number
+    result: BnShotResult
+  } | null
+}
+
+/** Vista personalizada (niebla de guerra) que recibe cada cliente */
+export type BnCell = '' | 'ship' | 'hit' | 'miss'
+
+export type BnPublicState = {
+  phase: 'placing' | 'battle' | 'finished'
+  size: number
+  turnPlayerId: string | null
+  winnerId: string | null
+  scores: Record<string, number>
+  meReady: boolean
+  opponentReady: boolean
+  /** Flota propia (con celdas si ya colocada) */
+  myShips: BnShipDef[]
+  /** Tablero propio: barcos + disparos recibidos */
+  myGrid: BnCell[]
+  /** Tablero enemigo: solo disparos propios (hit/miss); barcos vivos ocultos */
+  enemyGrid: BnCell[]
+  /** Barcos enemigos ya hundidos (revelados en el tablero rival) */
+  enemySunkShips?: BnShipDef[]
+  lastShot: BnState['lastShot']
+}
+
+export type WyrQuestion = {
+  id: number
+  a: string
+  b: string
+}
+
+export type WyrHistoryEntry = {
+  questionId: number
+  aLabel: string
+  bLabel: string
+  votes: Record<string, 'a' | 'b'>
+  matched: boolean
+}
+
+export type WyrState = {
+  questionIndex: number
+  question: WyrQuestion
+  votes: Record<string, 'a' | 'b' | null>
+  revealed: boolean
+  total: number
+  matches: number
+  answered: number
+  streak: number
+  bestStreak: number
+  history: WyrHistoryEntry[]
+  phase: 'playing' | 'finished'
+}
+
+export type MiniRoomSnapshot = MiniLobbySnapshot & {
+  c4?: C4State
+  /** Vista filtrada; en servidor el room guarda BnState completo */
+  bn?: BnPublicState
+  wyr?: WyrState
+  /** Vista filtrada de ¡Uno! */
+  uno?: import('./unoLogic').UnoPublicState
+}
+
+export type MiniClientToServer = {
+  createMiniRoom: (
+    payload: { kind: MiniKind; playerName: string },
+    ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
+  ) => void
+  joinMiniRoom: (
+    payload: { roomId: string; playerName: string },
+    ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
+  ) => void
+  miniStart: () => void
+  c4Move: (payload: { col: number }) => void
+  c4Rematch: () => void
+  bnPlace: (payload: {
+    shipId: string
+    row: number
+    col: number
+    horizontal: boolean
+  }) => void
+  bnUnplace: (payload: { shipId: string }) => void
+  bnReady: () => void
+  bnFire: (payload: { row: number; col: number }) => void
+  bnRematch: () => void
+  wyrVote: (payload: { choice: 'a' | 'b' }) => void
+  wyrNext: () => void
+  wyrRestart: () => void
+  unoPlay: (payload: {
+    cardId?: string
+    cardIds?: string[]
+    color?: import('./unoLogic').UnoColor
+  }) => void
+  unoDraw: () => void
+  unoRematch: () => void
+  unoSetRules: (payload: Partial<import('./unoLogic').UnoHouseRules>) => void
+}
+
+export type MiniServerToClient = {
+  miniRoomUpdated: (room: MiniRoomSnapshot) => void
+}

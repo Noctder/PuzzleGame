@@ -1,0 +1,61 @@
+import { useEffect, useMemo, useState } from 'react'
+import { MainMenu } from './components/MainMenu'
+import type { GameId } from './games/catalog'
+import { BattleshipApp } from './games/BattleshipApp'
+import { Connect4App } from './games/Connect4App'
+import { PuzzleApp } from './games/PuzzleApp'
+import { UnoApp } from './games/UnoApp'
+import { WyrApp } from './games/WyrApp'
+import { createSocket, type AppSocket } from './socket'
+import './App.css'
+
+export default function App() {
+  const socket = useMemo<AppSocket>(() => createSocket(), [])
+  const [connected, setConnected] = useState(false)
+  const [game, setGame] = useState<GameId | null>(null)
+
+  useEffect(() => {
+    const sync = () => setConnected(socket.connected)
+    const onConnect = () => setConnected(true)
+    const onDisconnect = () => setConnected(false)
+
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.on('connect_error', sync)
+
+    if (!socket.connected) socket.connect()
+    sync()
+
+    const poll = window.setInterval(sync, 500)
+    return () => {
+      window.clearInterval(poll)
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
+      socket.off('connect_error', sync)
+    }
+  }, [socket])
+
+  function backToMenu() {
+    setGame(null)
+  }
+
+  return (
+    <div className="app">
+      {!connected && game && <div className="banner">Conectando al servidor…</div>}
+
+      {!game && <MainMenu connected={connected} onSelect={setGame} />}
+
+      {game === 'puzzle' && (
+        <PuzzleApp socket={socket} connected={connected} onBack={backToMenu} />
+      )}
+      {game === 'connect4' && (
+        <Connect4App socket={socket} connected={connected} onBack={backToMenu} />
+      )}
+      {game === 'battleship' && (
+        <BattleshipApp socket={socket} connected={connected} onBack={backToMenu} />
+      )}
+      {game === 'wyr' && <WyrApp socket={socket} connected={connected} onBack={backToMenu} />}
+      {game === 'uno' && <UnoApp socket={socket} connected={connected} onBack={backToMenu} />}
+    </div>
+  )
+}

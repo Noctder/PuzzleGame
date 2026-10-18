@@ -1,0 +1,500 @@
+import { useEffect, useRef, useState } from 'react'
+import { WaitingRoom } from '../components/WaitingRoom'
+import type { AppSocket } from '../socket'
+import {
+  BN,
+  hasFireByMaskSprites,
+  shipFireByMaskSprite,
+  shipFireSprite,
+  shipSprite,
+  shipSunkSprite,
+} from './bnAssets'
+import { playBnShotResult, unlockBnSfx } from './bnSfx'
+import { MiniLobby } from './MiniLobby'
+import { MiniToolbar } from './MiniToolbar'
+import type { BnShipDef, MiniRoomSnapshot } from './minitypes'
+
+type Props = {
+  socket: AppSocket
+  connected: boolean
+  onBack: () => void
+}
+
+export function BattleshipApp({ socket, connected, onBack }: Props) {
+  const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
+  const [selectedShipId, setSelectedShipId] = useState<string | null>(null)
+  const [horizontal, setHorizontal] = useState(true)
+  const lastSfxKey = useRef<string | null>(null)
+
+  useEffect(() => {
+    const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
+    socket.on('miniRoomUpdated', onUpdate)
+    return () => {
+      socket.off('miniRoomUpdated', onUpdate)
+    }
+  }, [socket])
+
+  useEffect(() => {
+    const unlock = () => unlockBnSfx()
+    window.addEventListener('pointerdown', unlock, { once: true })
+    window.addEventListener('keydown', unlock, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [])
+
+  useEffect(() => {
+    const ships = room?.bn?.myShips
+    if (!ships || room?.bn?.phase !== 'placing') return
+    const next = ships.find((s) => !s.cells)
+    setSelectedShipId((cur) => {
+      if (cur && ships.some((s) => s.id === cur)) return cur
+      return next?.id ?? null
+    })
+  }, [room?.bn?.myShips, room?.bn?.phase])
+
+  useEffect(() => {
+    const shot = room?.bn?.lastShot
+    if (!shot || room?.bn?.phase === 'placing') return
+    const key = `${shot.by}:${shot.row},${shot.col}:${shot.result}`
+    if (lastSfxKey.current === key) return
+    lastSfxKey.current = key
+    playBnShotResult(shot.result)
+  }, [room?.bn?.lastShot, room?.bn?.phase])
+
+
+
+  if (!room) {
+    return (
+      <MiniLobby
+        socket={socket}
+        connected={connected}
+        kind="battleship"
+        title="Batalla naval"
+        blurb="Coloca tu flota, dispara a ciegas y hunde los barcos de tu pareja."
+        onJoined={(r) => setRoom(r)}
+        onBack={onBack}
+      />
+    )
+  }
+
+  const waiting = room.players.length < 2 && !room.started
+  const bn = room.bn
+  const myId = socket.id ?? ''
+  const size = bn?.size ?? 8
+
+  if (waiting) {
+    return (
+      <WaitingRoom
+        roomId={room.roomId}
+        onBack={onBack}
+        hint="Comparte el código para que tu pareja se una."
+        theme="battleship"
+      />
+    )
+  }
+
+  const winnerName = bn?.winnerId
+    ? room.players.find((p) => p.id === bn.winnerId)?.name ?? 'alguien'
+    : null
+
+  const myTurn = Boolean(bn && bn.phase === 'battle' && bn.turnPlayerId === myId)
+
+  const status = !bn
+    ? '…'
+    : bn.phase === 'placing'
+      ? bn.meReady
+        ? bn.opponentReady
+          ? '¡A combatir!'
+          : 'Esperando flota rival…'
+        : 'Coloca tus barcos'
+      : bn.phase === 'finished'
+        ? `Gana ${winnerName}`
+        : myTurn
+          ? 'Tu turno · dispara'
+          : 'Turno de tu pareja'
+
+  function onOwnCell(row: number, col: number) {
+    if (!bn || bn.phase !== 'placing' || bn.meReady || !selectedShipId) return
+    socket.emit('bnPlace', { shipId: selectedShipId, row, col, horizontal })
+  }
+
+  /** Doble clic: gira un barco ya colocado, o solo cambia la orientación. */
+  function onOwnCellRotate(row: number, col: number) {
+    if (!bn || bn.phase !== 'placing' || bn.meReady) return
+    const ship = bn.myShips.find((s) =>
+      s.cells?.some((c) => c.row === row && c.col === col),
+    )
+    if (ship?.cells?.length) {
+      const list = orderedShipCells(ship)
+      const isHoriz = list.every((c) => c.row === list[0]?.row)
+      const nextH = !isHoriz
+      const start = list[0]!
+      setSelectedShipId(ship.id)
+      setHorizontal(nextH)
+      socket.emit('bnPlace', {
+        shipId: ship.id,
+        row: start.row,
+        col: start.col,
+        horizontal: nextH,
+      })
+      return
+    }
+    setHorizontal((h) => !h)
+  }
+
+  function onEnemyCell(row: number, col: number) {
+    if (!bn || bn.phase !== 'battle' || !myTurn) return
+    const i = row * size + col
+    if (bn.enemyGrid[i] === 'hit' || bn.enemyGrid[i] === 'miss') return
+    socket.emit('bnFire', { row, col })
+  }
+
+  const lastLabel =
+    bn?.lastShot && bn.phase !== 'finished'
+      ? bn.lastShot.result === 'miss'
+        ? BN.labelAgua
+        : bn.lastShot.result === 'sunk'
+          ? BN.labelHundido
+          : BN.labelTocado
+      : null
+
+  const iWon = Boolean(bn?.winnerId && bn.winnerId === myId)
+
+  return (
+    <div className="mini-game bn-theme">
+      <MiniToolbar
+        roomId={room.roomId}
+        localPlayerId={myId}
+        players={room.players}
+        onMenu={onBack}
+        center={status}
+        playerLabel={(p) => `${p.name} (${bn?.scores[p.id] ?? 0})`}
+      />
+
+      <div
+        className={`bn-wrap ${bn?.phase === 'placing' ? 'is-placing' : 'is-battle'} ${
+          bn?.phase === 'finished' ? 'is-finished' : ''
+        }`}
+      >
+        {bn?.phase === 'placing' && (
+          <>
+            <h2 className="mini-play-title">
+              {bn.meReady ? 'Flota lista. Esperando a tu pareja…' : 'Coloca tu flota'}
+            </h2>
+            {!bn.meReady && (
+              <>
+                <p className="bn-hint">
+                  Elige un barco, toca el mapa para colocarlo. <strong>Doble clic</strong> en un
+                  barco (o en el mapa) para girarlo. Luego <strong>Listo</strong>.
+                </p>
+                <div className="bn-place-controls">
+                  <div className="bn-ship-list">
+                    {bn.myShips.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`bn-ship-chip ${selectedShipId === s.id ? 'active' : ''} ${
+                          s.cells ? 'is-placed' : ''
+                        } ${selectedShipId === s.id ? (horizontal ? 'is-h' : 'is-v') : ''}`}
+                        onClick={() => setSelectedShipId(s.id)}
+                        title="Seleccionar barco"
+                      >
+                        <img
+                          src={shipSprite(s.id, s.length)}
+                          alt=""
+                          className="bn-ship-chip-ico"
+                          draggable={false}
+                        />
+                        {s.length}
+                        {s.cells ? ' ✓' : ''}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bn-place-actions">
+                    <span className="bn-orient-badge" aria-live="polite">
+                      {horizontal ? 'Horizontal' : 'Vertical'}
+                    </span>
+                    {selectedShipId && bn.myShips.find((s) => s.id === selectedShipId)?.cells && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => socket.emit('bnUnplace', { shipId: selectedShipId })}
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+            <BnGrid
+              size={size}
+              cells={bn.myGrid}
+              ships={bn.myShips}
+              label="Tu flota"
+              interactive={!bn.meReady}
+              onCell={onOwnCell}
+              onDoubleCell={onOwnCellRotate}
+              showShips
+            />
+            {!bn.meReady && bn.myShips.every((s) => s.cells) && (
+              <button type="button" className="primary" onClick={() => socket.emit('bnReady')}>
+                Listo
+              </button>
+            )}
+          </>
+        )}
+
+        {(bn?.phase === 'battle' || bn?.phase === 'finished') && (
+          <>
+            <div className="bn-shot-banner-slot" aria-hidden={!lastLabel}>
+              {lastLabel ? (
+                <img className="bn-shot-banner" src={lastLabel} alt="" draggable={false} />
+              ) : null}
+            </div>
+            <div className="bn-battle">
+              <BnGrid
+                size={size}
+                cells={bn.enemyGrid}
+                ships={bn.enemySunkShips ?? []}
+                label="Enemigo"
+                interactive={myTurn && bn.phase === 'battle'}
+                onCell={onEnemyCell}
+                highlight
+                showShips={(bn.enemySunkShips ?? []).length > 0}
+              />
+              <BnGrid
+                size={size}
+                cells={bn.myGrid}
+                ships={bn.myShips}
+                label="Tu flota"
+                interactive={false}
+                onCell={() => {}}
+                showShips
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {bn?.phase === 'finished' && (
+        <div className="bn-victory" role="dialog" aria-modal="true" aria-labelledby="bn-victory-title">
+          <div className="bn-victory-card">
+            <p className="mini-result-eyebrow">Fin de la partida</p>
+            <h2 id="bn-victory-title" className="mini-result-title">
+              {iWon ? '¡Ganaste!' : `Gana ${winnerName}`}
+            </h2>
+            <p className="mini-result-note">
+              {iWon ? 'Hundiste toda la flota rival.' : 'Tu pareja hundió tu flota.'}
+            </p>
+            <div className="bn-victory-actions">
+              <button type="button" className="primary" onClick={() => socket.emit('bnRematch')}>
+                Otra partida
+              </button>
+              <button type="button" className="ghost" onClick={onBack}>
+                Salir de la sala
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Celdas del barco en orden popa→proa (izq→der / arr→abajo). */
+function orderedShipCells(ship: BnShipDef) {
+  const list = [...(ship.cells ?? [])]
+  const isHoriz = list.every((c) => c.row === list[0]?.row)
+  return list.sort((a, b) => (isHoriz ? a.col - b.col : a.row - b.row))
+}
+
+function BnGrid({
+  size,
+  cells,
+  ships,
+  label,
+  interactive,
+  onCell,
+  onDoubleCell,
+  highlight,
+  showShips,
+}: {
+  size: number
+  cells: string[]
+  ships?: BnShipDef[]
+  label: string
+  interactive: boolean
+  onCell: (row: number, col: number) => void
+  /** Doble clic en casilla (p. ej. girar barco al colocar) */
+  onDoubleCell?: (row: number, col: number) => void
+  highlight?: boolean
+  showShips?: boolean
+}) {
+  const placed = (ships ?? []).filter((s) => s.cells && s.cells.length > 0)
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Celdas cubiertas por un sprite de barco visible (no mostrar explosión encima) */
+  const coveredHits = new Set<string>()
+  if (showShips) {
+    for (const ship of placed) {
+      for (const c of ship.cells ?? []) {
+        coveredHits.add(`${c.row},${c.col}`)
+      }
+    }
+  }
+
+  return (
+    <div className={`bn-board-block ${highlight ? 'is-target' : ''}`}>
+      <p className="bn-board-label">{label}</p>
+      <div className="bn-grid-frame">
+        <div
+          className="bn-grid"
+          style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}
+          role="grid"
+          aria-label={label}
+        >
+          {Array.from({ length: size * size }, (_, i) => {
+            const row = Math.floor(i / size)
+            const col = i % size
+            const cell = cells[i] ?? ''
+            const kind = !cell || cell === 'ship' ? 'empty' : cell
+            return (
+              <button
+                key={i}
+                type="button"
+                className={`bn-cell cell-${kind}`}
+                disabled={!interactive || cell === 'hit' || cell === 'miss'}
+                aria-label={
+                  cell === 'hit'
+                    ? 'Tocado'
+                    : cell === 'miss'
+                      ? 'Agua'
+                      : `Fila ${row + 1}, columna ${col + 1}`
+                }
+                onClick={() => {
+                  if (!onDoubleCell) {
+                    onCell(row, col)
+                    return
+                  }
+                  // Retrasar el clic simple para no colocar al hacer doble clic
+                  if (clickTimerRef.current) clearTimeout(clickTimerRef.current)
+                  clickTimerRef.current = setTimeout(() => {
+                    clickTimerRef.current = null
+                    onCell(row, col)
+                  }, 280)
+                }}
+                onDoubleClick={(e) => {
+                  e.preventDefault()
+                  if (clickTimerRef.current) {
+                    clearTimeout(clickTimerRef.current)
+                    clickTimerRef.current = null
+                  }
+                  onDoubleCell?.(row, col)
+                }}
+              />
+            )
+          })}
+        </div>
+
+        {/* Capa alineada al área de celdas (dentro del borde del grid) */}
+        <div className="bn-overlay">
+          {showShips &&
+            placed.map((ship) => {
+              const list = orderedShipCells(ship)
+              const minR = Math.min(...list.map((c) => c.row))
+              const maxR = Math.max(...list.map((c) => c.row))
+              const minC = Math.min(...list.map((c) => c.col))
+              const maxC = Math.max(...list.map((c) => c.col))
+              const isHoriz = maxR === minR
+              const hitMask = list.reduce(
+                (m, c, seg) => (cells[c.row * size + c.col] === 'hit' ? m | (1 << seg) : m),
+                0,
+              )
+              const hitCount = list.filter((c) => cells[c.row * size + c.col] === 'hit').length
+              const sunk = hitCount >= ship.length
+              const useMaskFire =
+                !sunk && hitMask > 0 && hasFireByMaskSprites(ship.id, ship.length)
+              const maskFireSrc = useMaskFire
+                ? shipFireByMaskSprite(ship.id, ship.length, hitMask)
+                : null
+              return (
+                <div
+                  key={ship.id}
+                  className={`bn-ship-slot ${isHoriz ? 'is-h' : 'is-v'} ${sunk ? 'is-sunk' : ''}`}
+                  style={{
+                    left: `${(minC / size) * 100}%`,
+                    top: `${(minR / size) * 100}%`,
+                    width: `${((maxC - minC + 1) / size) * 100}%`,
+                    height: `${((maxR - minR + 1) / size) * 100}%`,
+                    ['--cells' as string]: ship.length,
+                  }}
+                >
+                  <img
+                    src={
+                      sunk
+                        ? shipSunkSprite(ship.id, ship.length)
+                        : maskFireSrc ?? shipSprite(ship.id, ship.length)
+                    }
+                    alt=""
+                    draggable={false}
+                  />
+                </div>
+              )
+            })}
+
+          {/* Overlay por casilla solo si el barco NO tiene sprites fireByMask */}
+          {showShips &&
+            placed.flatMap((ship) => {
+              if (hasFireByMaskSprites(ship.id, ship.length)) return []
+              const list = orderedShipCells(ship)
+              const hitCount = list.filter((c) => cells[c.row * size + c.col] === 'hit').length
+              if (hitCount >= ship.length) return []
+              return list.flatMap((c, seg) => {
+                if (cells[c.row * size + c.col] !== 'hit') return []
+                return [
+                  <img
+                    key={`fire-${ship.id}-${seg}`}
+                    className="bn-fire-seg"
+                    src={shipFireSprite(ship.id, ship.length, seg)}
+                    alt=""
+                    draggable={false}
+                    style={{
+                      left: `${(c.col / size) * 100}%`,
+                      top: `${(c.row / size) * 100}%`,
+                      width: `${(1 / size) * 100}%`,
+                      height: `${(1 / size) * 100}%`,
+                    }}
+                  />,
+                ]
+              })
+            })}
+
+          {cells.map((cell, i) => {
+            if (cell !== 'hit' && cell !== 'miss') return null
+            const row = Math.floor(i / size)
+            const col = i % size
+            // No tapar el sprite hundido/incendiado con la explosión de casilla
+            if (cell === 'hit' && coveredHits.has(`${row},${col}`)) return null
+            return (
+              <img
+                key={`m-${i}`}
+                className={`bn-mark-abs ${cell === 'hit' ? 'is-hit' : 'is-miss'}`}
+                src={cell === 'hit' ? BN.explosion : BN.splash}
+                alt=""
+                draggable={false}
+                style={{
+                  left: `${(col / size) * 100}%`,
+                  top: `${(row / size) * 100}%`,
+                  width: `${(1 / size) * 100}%`,
+                  height: `${(1 / size) * 100}%`,
+                }}
+              />
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

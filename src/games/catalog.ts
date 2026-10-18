@@ -1,0 +1,54 @@
+export type GameId = 'puzzle' | 'connect4' | 'battleship' | 'wyr' | 'uno'
+
+export type GameInfo = {
+  id: GameId
+  title: string
+  blurb: string
+  tag: string
+  ready: boolean
+  /** Clase de acento visual en el hub */
+  accent: string
+}
+
+export const GAMES: GameInfo[] = [
+  {
+    id: 'puzzle',
+    title: 'Rompecabezas',
+    blurb: 'Armen juntos una foto. Suban una de la galería o elijan una precargada.',
+    tag: 'Tranquilo · cooperativo',
+    ready: true,
+    accent: 'accent-puzzle',
+  },
+  {
+    id: 'connect4',
+    title: 'Conecta 4',
+    blurb: 'Sueltan fichas por turnos. Quien alinee cuatro gana la ronda.',
+    tag: 'Rápido · versus',
+    ready: true,
+    accent: 'accent-c4',
+  },
+  {
+    id: 'battleship',
+    title: 'Batalla naval',
+    blurb: 'Colocan su flota y se disparan a ciegas. Hundir todos los barcos del otro.',
+    tag: 'Estratégico · versus',
+    ready: true,
+    accent: 'accent-bn',
+  },
+  {
+    id: 'wyr',
+    title: '¿Qué prefieres?',
+    blurb: 'Preguntas divertidas para conocerse (o pelearse un poquito).',
+    tag: 'Charla · cooperativo',
+    ready: true,
+    accent: 'accent-wyr',
+  },
+  {
+    id: 'uno',
+    title: '¡Uno!',
+    blurb: 'Cartas a dos: color, número, +2, salto y comodines. Quien se quede sin cartas gana.',
+    tag: 'Clásico · versus',
+    ready: true,
+    accent: 'accent-uno',
+  },
+]

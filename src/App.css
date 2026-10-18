@@ -3241,21 +3241,33 @@
 }
 
 .uno-hand {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  flex-wrap: nowrap;
-  gap: clamp(0.12rem, 0.6vw, 0.35rem);
   width: 100%;
-  max-width: none;
+  max-width: 100%;
   /* Altura fija + padding superior: el “lift” de jugables no mueve el layout */
   height: clamp(6.4rem, 20vw, 8.2rem);
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.85rem clamp(0.35rem, 1.5vw, 1rem) 0.15rem;
+  padding: 0.85rem 0 0.15rem;
   box-sizing: border-box;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
+  /* Evita que el centro “coma” el scroll a la izquierda en móvil */
+  scroll-padding-inline: 0.75rem;
+}
+
+.uno-hand-track {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: safe center;
+  gap: clamp(0.12rem, 0.6vw, 0.35rem);
+  width: max-content;
+  min-width: 100%;
+  height: 100%;
+  padding-inline: 0.75rem;
+  box-sizing: border-box;
 }
 
 .uno-hand::-webkit-scrollbar {
@@ -3268,10 +3280,8 @@
 }
 
 .uno-hand-card {
-  flex: 1 1 0;
-  min-width: 2.6rem;
-  max-width: 4.6rem;
-  width: auto;
+  flex: 0 0 auto;
+  width: clamp(2.75rem, 11vw, 4.6rem);
   aspect-ratio: 2 / 3;
   padding: 0;
   border: none;
@@ -3280,6 +3290,8 @@
   cursor: pointer;
   transition: transform 0.18s ease, filter 0.18s ease, opacity 0.18s ease;
   will-change: transform;
+  /* Mejor área táctil al deslizar */
+  touch-action: manipulation;
 }
 
 .uno-hand-card img {
@@ -3673,6 +3685,7 @@
   }
   .uno-hand-card {
     width: 3.2rem;
+    flex: 0 0 auto;
   }
   .uno-opponent {
     margin-bottom: 1.15rem;

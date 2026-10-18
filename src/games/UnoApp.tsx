@@ -449,32 +449,34 @@ export function UnoApp({ socket, connected, onBack }: Props) {
           ref={handRef}
           aria-label="Tu mano"
         >
-          {visibleHand.map((c) => {
-            const inCombo = combo.includes(c.id)
-            const ok =
-              myTurn &&
-              !busy &&
-              handHide === 0 &&
-              (inCombo ||
-                (combo.length > 0 ? canAddToCombo(c) : playable.has(c.id)))
-            return (
-              <button
-                key={c.id}
-                type="button"
-                data-card={c.id}
-                className={`uno-hand-card ${ok ? 'is-playable' : ''} ${
-                  myTurn && !ok ? 'is-dim' : ''
-                } ${inCombo ? 'is-combo' : ''}`}
-                disabled={!ok && !inCombo}
-                onClick={(e) => tryPlay(c, e.currentTarget)}
-              >
-                <img src={spriteUrl(c.sprite)} alt="" draggable={false} />
-                {inCombo && (
-                  <span className="uno-combo-n">{combo.indexOf(c.id) + 1}</span>
-                )}
-              </button>
-            )
-          })}
+          <div className="uno-hand-track">
+            {visibleHand.map((c) => {
+              const inCombo = combo.includes(c.id)
+              const ok =
+                myTurn &&
+                !busy &&
+                handHide === 0 &&
+                (inCombo ||
+                  (combo.length > 0 ? canAddToCombo(c) : playable.has(c.id)))
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-card={c.id}
+                  className={`uno-hand-card ${ok ? 'is-playable' : ''} ${
+                    myTurn && !ok ? 'is-dim' : ''
+                  } ${inCombo ? 'is-combo' : ''}`}
+                  disabled={!ok && !inCombo}
+                  onClick={(e) => tryPlay(c, e.currentTarget)}
+                >
+                  <img src={spriteUrl(c.sprite)} alt="" draggable={false} />
+                  {inCombo && (
+                    <span className="uno-combo-n">{combo.indexOf(c.id) + 1}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <p className="uno-hint">

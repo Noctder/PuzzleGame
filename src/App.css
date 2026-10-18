@@ -3279,6 +3279,13 @@
   box-sizing: border-box;
 }
 
+/* Pocas cartas / pantalla ancha: centrar sin romper el scroll en móvil */
+.uno-hand-track.is-centered {
+  min-width: 100%;
+  justify-content: center;
+  padding-inline: 0.75rem;
+}
+
 .uno-hand-card {
   flex: 0 0 auto;
   /* Más cartas → un poco más compactas; solape para caber mejor en móvil */

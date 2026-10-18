@@ -68,6 +68,7 @@ export function UnoApp({ socket, connected, onBack }: Props) {
   const discardRef = useRef<HTMLDivElement>(null)
   const drawRef = useRef<HTMLButtonElement>(null)
   const handRef = useRef<HTMLDivElement>(null)
+  const handTrackRef = useRef<HTMLDivElement>(null)
   const oppRef = useRef<HTMLDivElement>(null)
   const prevTopId = useRef<string | null>(null)
   const prevHandLen = useRef<number | null>(null)
@@ -204,9 +205,16 @@ export function UnoApp({ socket, connected, onBack }: Props) {
 
   function syncHandScroll() {
     const el = handRef.current
+    const track = handTrackRef.current
     if (!el) {
       setHandScroll({ left: false, right: false })
       return
+    }
+    // Si cabe en pantalla → centrar; si no → alinear al inicio (scroll completo en móvil)
+    if (track) {
+      const fits = track.scrollWidth <= el.clientWidth + 2
+      track.classList.toggle('is-centered', fits)
+      if (fits) el.scrollLeft = 0
     }
     const max = el.scrollWidth - el.clientWidth
     setHandScroll({
@@ -499,7 +507,7 @@ export function UnoApp({ socket, connected, onBack }: Props) {
             aria-label="Tu mano"
             style={{ ['--hand-n' as string]: visibleHand.length } as CSSProperties}
           >
-            <div className="uno-hand-track">
+            <div className="uno-hand-track" ref={handTrackRef}>
               {visibleHand.map((c) => {
                 const inCombo = combo.includes(c.id)
                 const ok =

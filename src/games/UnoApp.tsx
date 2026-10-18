@@ -63,6 +63,7 @@ export function UnoApp({ socket, connected, onBack }: Props) {
   const [handHide, setHandHide] = useState(0)
   /** Cartas del rival aún no contadas visualmente */
   const [oppHide, setOppHide] = useState(0)
+  const [handScroll, setHandScroll] = useState({ left: false, right: false })
 
   const discardRef = useRef<HTMLDivElement>(null)
   const drawRef = useRef<HTMLButtonElement>(null)
@@ -200,6 +201,43 @@ export function UnoApp({ socket, connected, onBack }: Props) {
       timers.forEach((id) => window.clearTimeout(id))
     }
   }, [room?.uno?.opponentCount, room?.uno?.lastDrawCount, room?.uno?.lastReshuffled])
+
+  function syncHandScroll() {
+    const el = handRef.current
+    if (!el) {
+      setHandScroll({ left: false, right: false })
+      return
+    }
+    const max = el.scrollWidth - el.clientWidth
+    setHandScroll({
+      left: el.scrollLeft > 4,
+      right: max > 4 && el.scrollLeft < max - 4,
+    })
+  }
+
+  function scrollHand(dir: -1 | 1) {
+    const el = handRef.current
+    if (!el) return
+    const step = Math.max(el.clientWidth * 0.65, 120)
+    el.scrollBy({ left: dir * step, behavior: 'smooth' })
+  }
+
+  useEffect(() => {
+    const el = handRef.current
+    if (!el) return
+    const onScroll = () => syncHandScroll()
+    syncHandScroll()
+    // Tras layout / nuevas cartas
+    const t = window.setTimeout(syncHandScroll, 50)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    const ro = new ResizeObserver(() => syncHandScroll())
+    ro.observe(el)
+    return () => {
+      window.clearTimeout(t)
+      el.removeEventListener('scroll', onScroll)
+      ro.disconnect()
+    }
+  }, [room?.uno?.myHand.length, handHide, combo.length])
 
   if (!room) {
     return (
@@ -444,39 +482,62 @@ export function UnoApp({ socket, connected, onBack }: Props) {
           </div>
         </div>
 
-        <div
-          className={`uno-hand ${combo.length > 0 ? 'is-picking-combo' : ''}`}
-          ref={handRef}
-          aria-label="Tu mano"
-        >
-          <div className="uno-hand-track">
-            {visibleHand.map((c) => {
-              const inCombo = combo.includes(c.id)
-              const ok =
-                myTurn &&
-                !busy &&
-                handHide === 0 &&
-                (inCombo ||
-                  (combo.length > 0 ? canAddToCombo(c) : playable.has(c.id)))
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  data-card={c.id}
-                  className={`uno-hand-card ${ok ? 'is-playable' : ''} ${
-                    myTurn && !ok ? 'is-dim' : ''
-                  } ${inCombo ? 'is-combo' : ''}`}
-                  disabled={!ok && !inCombo}
-                  onClick={(e) => tryPlay(c, e.currentTarget)}
-                >
-                  <img src={spriteUrl(c.sprite)} alt="" draggable={false} />
-                  {inCombo && (
-                    <span className="uno-combo-n">{combo.indexOf(c.id) + 1}</span>
-                  )}
-                </button>
-              )
-            })}
+        <div className="uno-hand-shell">
+          {handScroll.left && (
+            <button
+              type="button"
+              className="uno-hand-nav is-left"
+              aria-label="Ver cartas a la izquierda"
+              onClick={() => scrollHand(-1)}
+            >
+              ‹
+            </button>
+          )}
+          <div
+            className={`uno-hand ${combo.length > 0 ? 'is-picking-combo' : ''}`}
+            ref={handRef}
+            aria-label="Tu mano"
+            style={{ ['--hand-n' as string]: visibleHand.length } as CSSProperties}
+          >
+            <div className="uno-hand-track">
+              {visibleHand.map((c) => {
+                const inCombo = combo.includes(c.id)
+                const ok =
+                  myTurn &&
+                  !busy &&
+                  handHide === 0 &&
+                  (inCombo ||
+                    (combo.length > 0 ? canAddToCombo(c) : playable.has(c.id)))
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-card={c.id}
+                    className={`uno-hand-card ${ok ? 'is-playable' : ''} ${
+                      myTurn && !ok ? 'is-dim' : ''
+                    } ${inCombo ? 'is-combo' : ''}`}
+                    disabled={!ok && !inCombo}
+                    onClick={(e) => tryPlay(c, e.currentTarget)}
+                  >
+                    <img src={spriteUrl(c.sprite)} alt="" draggable={false} />
+                    {inCombo && (
+                      <span className="uno-combo-n">{combo.indexOf(c.id) + 1}</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
           </div>
+          {handScroll.right && (
+            <button
+              type="button"
+              className="uno-hand-nav is-right"
+              aria-label="Ver cartas a la derecha"
+              onClick={() => scrollHand(1)}
+            >
+              ›
+            </button>
+          )}
         </div>
 
         <p className="uno-hint">

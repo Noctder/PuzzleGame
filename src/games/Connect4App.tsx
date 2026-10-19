@@ -14,11 +14,21 @@ type Props = {
   socket: AppSocket
   connected: boolean
   onBack: () => void
+  initialRoom?: MiniRoomSnapshot
+  initialPlayerName?: string
 }
 
-export function Connect4App({ socket, connected, onBack }: Props) {
-  const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
+export function Connect4App({
+  socket,
+  connected,
+  onBack,
+  initialRoom,
+  initialPlayerName,
+}: Props) {
+  const [room, setRoom] = useState<MiniRoomSnapshot | null>(initialRoom ?? null)
+  const [playerName, setPlayerName] = useState(
+    () => initialPlayerName || localStorage.getItem('puzzle-name') || '',
+  )
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)

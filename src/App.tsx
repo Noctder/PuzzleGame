@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MainMenu } from './components/MainMenu'
 import type { GameId } from './games/catalog'
+import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
 import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
 import { PuzzleApp } from './games/PuzzleApp'
@@ -9,10 +10,18 @@ import { WyrApp } from './games/WyrApp'
 import { createSocket, type AppSocket } from './socket'
 import './App.css'
 
+const KIND_TO_GAME: Record<MiniKind, GameId> = {
+  connect4: 'connect4',
+  battleship: 'battleship',
+  wyr: 'wyr',
+  uno: 'uno',
+}
+
 export default function App() {
   const socket = useMemo<AppSocket>(() => createSocket(), [])
   const [connected, setConnected] = useState(false)
   const [game, setGame] = useState<GameId | null>(null)
+  const [boot, setBoot] = useState<{ room: MiniRoomSnapshot; playerName: string } | null>(null)
 
   useEffect(() => {
     const sync = () => setConnected(socket.connected)
@@ -37,25 +46,76 @@ export default function App() {
 
   function backToMenu() {
     setGame(null)
+    setBoot(null)
   }
+
+  function selectGame(id: GameId) {
+    setBoot(null)
+    setGame(id)
+  }
+
+  function quickJoin(room: MiniRoomSnapshot, playerName: string) {
+    const id = KIND_TO_GAME[room.kind]
+    if (!id) return
+    setBoot({ room, playerName })
+    setGame(id)
+  }
+
+  const bootFor = (id: GameId) =>
+    boot && KIND_TO_GAME[boot.room.kind] === id ? boot : null
 
   return (
     <div className="app">
       {!connected && game && <div className="banner">Conectando al servidor…</div>}
 
-      {!game && <MainMenu connected={connected} onSelect={setGame} />}
+      {!game && (
+        <MainMenu
+          socket={socket}
+          connected={connected}
+          onSelect={selectGame}
+          onQuickJoin={quickJoin}
+        />
+      )}
 
       {game === 'puzzle' && (
         <PuzzleApp socket={socket} connected={connected} onBack={backToMenu} />
       )}
       {game === 'connect4' && (
-        <Connect4App socket={socket} connected={connected} onBack={backToMenu} />
+        <Connect4App
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('connect4')?.room}
+          initialPlayerName={bootFor('connect4')?.playerName}
+        />
       )}
       {game === 'battleship' && (
-        <BattleshipApp socket={socket} connected={connected} onBack={backToMenu} />
+        <BattleshipApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('battleship')?.room}
+          initialPlayerName={bootFor('battleship')?.playerName}
+        />
       )}
-      {game === 'wyr' && <WyrApp socket={socket} connected={connected} onBack={backToMenu} />}
-      {game === 'uno' && <UnoApp socket={socket} connected={connected} onBack={backToMenu} />}
+      {game === 'wyr' && (
+        <WyrApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('wyr')?.room}
+          initialPlayerName={bootFor('wyr')?.playerName}
+        />
+      )}
+      {game === 'uno' && (
+        <UnoApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('uno')?.room}
+          initialPlayerName={bootFor('uno')?.playerName}
+        />
+      )}
     </div>
   )
 }

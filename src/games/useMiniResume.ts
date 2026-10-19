@@ -39,6 +39,7 @@ export function useMiniResume(
           roomId: current.roomId,
           playerId: getStablePlayerId(),
           playerName: name,
+          kind,
         },
         (result) => {
           if (result.ok) {

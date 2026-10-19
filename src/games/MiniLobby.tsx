@@ -56,7 +56,7 @@ export function MiniLobby({
     setError(null)
     socket.emit(
       'joinMiniRoom',
-      { roomId: roomCode, playerName, playerId: getStablePlayerId() },
+      { roomId: roomCode, playerName, playerId: getStablePlayerId(), kind },
       (result) => {
         setBusy(false)
         if (!result.ok) {

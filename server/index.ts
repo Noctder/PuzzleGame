@@ -469,6 +469,28 @@ function findMiniRoomByPlayer(playerId: string, kind?: MiniKind): MiniRoom | und
   return undefined
 }
 
+/** Saca al jugador de otras salas (p. ej. cambió de juego en el menú). */
+function leaveOtherMiniRooms(playerId: string, keepRoomId?: string) {
+  for (const room of [...miniRooms.values()]) {
+    if (keepRoomId && room.roomId === keepRoomId) continue
+    if (!room.players.some((p) => p.id === playerId)) continue
+
+    cancelMiniGrace(room.roomId, playerId)
+    for (const [sid, pid] of [...room.sockets.entries()]) {
+      if (pid === playerId) room.sockets.delete(sid)
+    }
+    room.players = room.players.filter((p) => p.id !== playerId)
+    if (room.players.length === 0) {
+      miniRooms.delete(room.roomId)
+      continue
+    }
+    if (room.hostId === playerId) room.hostId = room.players[0]!.id
+    room.started = false
+    Object.assign(room, initKindState(room.kind, room.players))
+    emitMiniRoom(room)
+  }
+}
+
 function emitMiniRoom(room: MiniRoom) {
   if (room.kind === 'battleship' || room.kind === 'uno') {
     for (const [socketId, playerId] of room.sockets) {
@@ -594,9 +616,10 @@ io.on('connection', (socket) => {
       const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
       const playerName = payload.playerName.trim().slice(0, 20)
 
-      // Si ya tiene sala (p. ej. reconexión), reutilizar el mismo código
+      // Si ya tiene sala del mismo juego (p. ej. reconexión), reutilizar el código
       const existing = findMiniRoomByPlayer(playerId, kind)
       if (existing) {
+        leaveOtherMiniRooms(playerId, existing.roomId)
         bindMiniSocket(existing, socket.id, playerId, socket)
         const me = existing.players.find((p) => p.id === playerId)
         if (me) me.name = playerName
@@ -608,6 +631,7 @@ io.on('connection', (socket) => {
         return
       }
 
+      leaveOtherMiniRooms(playerId)
       const id = uniqueRoomCode()
       const player: PlayerInfo = {
         id: playerId,
@@ -636,6 +660,44 @@ io.on('connection', (socket) => {
     }
   })
 
+  function admitMiniPlayer(
+    room: MiniRoom,
+    playerId: string,
+    playerName: string,
+  ): { ok: true; room: ReturnType<typeof publicMini> } | { ok: false; error: string } {
+    const already = room.players.find((p) => p.id === playerId)
+    if (already) {
+      leaveOtherMiniRooms(playerId, room.roomId)
+      already.name = playerName
+      bindMiniSocket(room, socket.id, playerId, socket)
+      currentRoomId = room.roomId
+      currentPlayerId = playerId
+      inMini = true
+      emitMiniRoom(room)
+      return { ok: true, room: publicMini(room, playerId) }
+    }
+
+    if (room.players.length >= 2) {
+      return { ok: false, error: 'La sala ya está llena (máximo 2).' }
+    }
+
+    leaveOtherMiniRooms(playerId, room.roomId)
+    const player: PlayerInfo = {
+      id: playerId,
+      name: playerName,
+      color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
+    }
+    room.players.push(player)
+    bindMiniSocket(room, socket.id, playerId, socket)
+    Object.assign(room, initKindState(room.kind, room.players))
+    room.started = true
+    currentRoomId = room.roomId
+    currentPlayerId = playerId
+    inMini = true
+    emitMiniRoom(room)
+    return { ok: true, room: publicMini(room, playerId) }
+  }
+
   socket.on('joinMiniRoom', (payload, ack) => {
     try {
       const roomId = payload.roomId.trim().toUpperCase()
@@ -649,41 +711,35 @@ io.on('connection', (socket) => {
         return
       }
 
+      const joinKind = payload.kind as MiniKind | undefined
+      if (joinKind && room.kind !== joinKind) {
+        ack({ ok: false, error: 'Código incorrecto' })
+        return
+      }
+
       const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
       const playerName = payload.playerName.trim().slice(0, 20)
+      ack(admitMiniPlayer(room, playerId, playerName))
+    } catch {
+      ack({ ok: false, error: 'No se pudo unir a la sala.' })
+    }
+  })
 
-      // Ya eras de esta sala → reenganchar (evita “sala llena” tras corte)
-      const already = room.players.find((p) => p.id === playerId)
-      if (already) {
-        already.name = playerName
-        bindMiniSocket(room, socket.id, playerId, socket)
-        currentRoomId = roomId
-        currentPlayerId = playerId
-        inMini = true
-        ack({ ok: true, room: publicMini(room, playerId) })
-        emitMiniRoom(room)
+  socket.on('quickJoinMiniRoom', (payload, ack) => {
+    try {
+      const roomId = payload.roomId.trim().toUpperCase()
+      const room = miniRooms.get(roomId)
+      if (!room) {
+        ack({ ok: false, error: 'No existe esa sala. ¿El código es correcto?' })
         return
       }
-
-      if (room.players.length >= 2) {
-        ack({ ok: false, error: 'La sala ya está llena (máximo 2).' })
+      if (!payload.playerName?.trim()) {
+        ack({ ok: false, error: 'Pon un nombre para jugar.' })
         return
       }
-
-      const player: PlayerInfo = {
-        id: playerId,
-        name: playerName,
-        color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
-      }
-      room.players.push(player)
-      bindMiniSocket(room, socket.id, playerId, socket)
-      Object.assign(room, initKindState(room.kind, room.players))
-      room.started = true
-      currentRoomId = roomId
-      currentPlayerId = playerId
-      inMini = true
-      ack({ ok: true, room: publicMini(room, playerId) })
-      emitMiniRoom(room)
+      const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
+      const playerName = payload.playerName.trim().slice(0, 20)
+      ack(admitMiniPlayer(room, playerId, playerName))
     } catch {
       ack({ ok: false, error: 'No se pudo unir a la sala.' })
     }
@@ -696,6 +752,10 @@ io.on('connection', (socket) => {
       const room = miniRooms.get(roomId)
       if (!room || !playerId) {
         ack({ ok: false, error: 'La sala ya no está disponible.' })
+        return
+      }
+      if (payload.kind && room.kind !== payload.kind) {
+        ack({ ok: false, error: 'Código incorrecto' })
         return
       }
       const me = room.players.find((p) => p.id === playerId)

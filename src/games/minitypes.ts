@@ -120,12 +120,17 @@ export type MiniClientToServer = {
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   joinMiniRoom: (
+    payload: { roomId: string; playerName: string; playerId: string; kind: MiniKind },
+    ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
+  ) => void
+  /** Unirse solo con código (detecta el juego en el servidor). */
+  quickJoinMiniRoom: (
     payload: { roomId: string; playerName: string; playerId: string },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   /** Reenganche tras pérdida de socket (móvil / red). */
   resumeMiniRoom: (
-    payload: { roomId: string; playerId: string; playerName: string },
+    payload: { roomId: string; playerId: string; playerName: string; kind?: MiniKind },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   miniStart: () => void

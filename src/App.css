@@ -205,6 +205,58 @@
   border-color: rgba(154, 208, 255, 0.4);
 }
 
+.hub-how-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.hub-join-btn {
+  border-color: rgba(180, 230, 160, 0.35);
+  background: rgba(50, 90, 55, 0.35);
+}
+
+.hub-join-btn:hover:not(:disabled) {
+  background: rgba(60, 110, 65, 0.5);
+  border-color: rgba(190, 240, 170, 0.5);
+}
+
+.hub-join-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.hub-join-panel .field {
+  display: grid;
+  gap: 0.35rem;
+  text-align: left;
+}
+
+.hub-join-panel .field span {
+  font-size: 0.78rem;
+  opacity: 0.8;
+}
+
+.hub-join-panel .field input {
+  font: inherit;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f4f7fb;
+}
+
+.hub-join-note {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: rgba(220, 235, 245, 0.82);
+  text-align: left;
+}
+
+.hub-join-panel .primary {
+  margin-top: 0.25rem;
+}
+
 .hub-stage {
   min-height: 0;
   display: flex;
@@ -3392,6 +3444,44 @@
   min-height: 1.15em;
 }
 
+.uno-hint.is-quiet {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.uno-combo-chip {
+  position: absolute;
+  right: -0.45rem;
+  top: -0.45rem;
+  z-index: 3;
+  margin: 0;
+  min-width: 1.55rem;
+  height: 1.55rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.55rem;
+  text-align: center;
+  color: #1a1a1a;
+  background: #ffd54f;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: uno-combo-chip-in 0.2s ease-out;
+}
+
+@keyframes uno-combo-chip-in {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .uno-discard.is-pop img {
   animation: uno-discard-pop 0.38s ease-out;
 }
@@ -3699,8 +3789,30 @@
   line-height: 1;
 }
 
+.uno-combo-dock-minis {
+  display: flex;
+  align-items: center;
+  max-width: 5.5rem;
+  height: 1.45rem;
+  margin-right: 0.1rem;
+}
+
+.uno-combo-dock-mini {
+  width: 1rem;
+  height: 1.45rem;
+  object-fit: cover;
+  border-radius: 3px;
+  margin-left: -0.35rem;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uno-combo-dock-mini:first-child {
+  margin-left: 0;
+}
+
 .uno-combo-dock-meta {
-  min-width: 4.5rem;
+  min-width: 3.6rem;
   text-align: center;
   font-size: 0.82rem;
   color: rgba(230, 240, 220, 0.9);

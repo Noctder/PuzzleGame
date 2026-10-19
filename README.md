@@ -27,7 +27,9 @@ Se activan desde el botón **Reglas** durante la partida (reinician la ronda, no
 1. Entra a la app y elige un juego.
 2. Escribe tu nombre y **crea una sala**.
 3. Comparte el **código** con la otra persona.
-4. La otra persona elige el mismo juego → **Unirme** → escribe el código.
+4. La otra persona puede unirse así:
+   - **Rápido:** en el menú principal, **Unirme** (al lado de Cómo jugar) → nombre + código. El servidor detecta el juego solo.
+   - **Clásico:** elige el mismo juego → **Unirme** → escribe el código.
 5. ¡A jugar!
 
 ## Desarrollo local

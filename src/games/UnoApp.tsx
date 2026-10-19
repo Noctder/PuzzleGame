@@ -56,10 +56,30 @@ function playableIds(
   return set
 }
 
-function rectCenter(el: Element | null) {
+type Box = { x: number; y: number; w: number; h: number }
+
+function rectCenter(el: Element | null): Box {
   if (!el) return { x: 0, y: 0, w: 64, h: 96 }
   const r = el.getBoundingClientRect()
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }
+}
+
+/** Tamaño de carta (2:3). Evita usar contenedores anchos (mano/rival) como tamaño del fly. */
+function cardSize(sizeEl: Element | null): { w: number; h: number } {
+  const s = rectCenter(sizeEl)
+  if (s.w >= 24 && s.h >= 36 && s.w / s.h <= 1.15) return { w: s.w, h: s.h }
+  const h = s.h >= 36 && s.h / (s.w || 1) >= 1.2 ? s.h : 96
+  return { w: h * (2 / 3), h }
+}
+
+function flyBetween(fromEl: Element | null, toEl: Element | null, sizeEl: Element | null) {
+  const size = cardSize(sizeEl)
+  const from = rectCenter(fromEl)
+  const to = rectCenter(toEl)
+  return {
+    from: { x: from.x, y: from.y, w: size.w, h: size.h },
+    to: { x: to.x, y: to.y, w: size.w, h: size.h },
+  }
 }
 
 function parseComboCount(lastAction: string | null | undefined): number {
@@ -208,7 +228,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     const count = Math.min(Math.max(gained, uno?.lastDrawCount ?? gained), 12)
     setHandHide(count)
-    const from = rectCenter(drawRef.current)
+    const sizeEl = drawRef.current
     let i = 0
     let cancelled = false
     const timers: number[] = []
@@ -218,7 +238,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     const tick = () => {
       if (cancelled) return
-      const to = rectCenter(handRef.current)
+      const { from, to } = flyBetween(drawRef.current, handRef.current, sizeEl)
       setFly({ src: '/uno/back.png', from, to, ms: flyMs })
       i++
       timers.push(
@@ -252,7 +272,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     if (delta > 0) {
       const n = Math.min(Math.max(delta, uno?.lastDrawCount ?? delta), 10)
       setOppHide(n)
-      const from = rectCenter(drawRef.current)
+      const sizeEl = drawRef.current
       let i = 0
       let cancelled = false
       const timers: number[] = []
@@ -261,7 +281,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
       const tick = () => {
         if (cancelled) return
-        const to = rectCenter(oppRef.current)
+        const { from, to } = flyBetween(drawRef.current, oppRef.current, sizeEl)
         setFly({ src: '/uno/back.png', from, to, ms: flyMs })
         i++
         timers.push(
@@ -289,10 +309,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     const comboN = parseComboCount(uno?.lastAction)
     const n = Math.min(Math.max(lost, comboN || lost), 10)
-    const isCombo = n > 1 || comboN > 1
-    if (!isCombo) return
+    if (n < 1) return
 
-    // Rival jugó combo: respaldos opp → descarte
+    // Rival jugó (1 carta o combo): vuelo(s) desde su mano → descarte
     playSeqActive.current = true
     setBusy(true)
     clearPlayTimers()
@@ -301,8 +320,10 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     setComboChip(null)
     setOppVisualPad(n)
 
-    const flyMs = 220
+    const flyMs = n > 1 ? 220 : 280
     const gapMs = 70
+    const faceSrc = uno?.topDiscard ? spriteUrl(uno.topDiscard.sprite) : '/uno/back.png'
+    const sizeEl = discardRef.current
     let i = 0
     let cancelled = false
 
@@ -324,21 +345,28 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     const tick = () => {
       if (cancelled) return
-      const from = rectCenter(oppRef.current)
-      const to = rectCenter(discardRef.current)
-      setFly({ src: '/uno/back.png', from, to, ms: flyMs })
-      i++
+      const next = i + 1
+      const isLast = next >= n
+      const { from, to } = flyBetween(oppRef.current, discardRef.current, sizeEl)
+      setFly({
+        src: isLast ? faceSrc : '/uno/back.png',
+        from,
+        to,
+        ms: flyMs,
+      })
+      i = next
       schedulePlay(flyMs, () => {
         if (cancelled) return
         setFly(null)
         setOppVisualPad((p) => Math.max(0, p - 1))
-        setComboChip(i)
-        bumpDiscardPop()
-        if (i >= n) {
-          // Última: revelar top real del servidor
+        if (n > 1) setComboChip(i)
+        if (isLast) {
+          if (uno?.topDiscard) setLocalTop(uno.topDiscard)
           setFrozenTop(null)
+          bumpDiscardPop()
           schedulePlay(90, finishRemote)
         } else {
+          bumpDiscardPop()
           schedulePlay(gapMs, tick)
         }
       })
@@ -514,8 +542,14 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         next.add(shot.id)
         return next
       })
-      const to = rectCenter(discardRef.current)
-      setFly({ src: shot.src, from: shot.from, to, ms: flyMs })
+      const toPos = rectCenter(discardRef.current)
+      const size = cardSize(discardRef.current)
+      setFly({
+        src: shot.src,
+        from: { x: shot.from.x, y: shot.from.y, w: size.w, h: size.h },
+        to: { x: toPos.x, y: toPos.y, w: size.w, h: size.h },
+        ms: flyMs,
+      })
       schedulePlay(flyMs, () => {
         setFly(null)
         setLocalTop(shot.card)

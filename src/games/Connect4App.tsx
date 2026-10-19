@@ -3,7 +3,9 @@ import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
+import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
+import { useMiniResume } from './useMiniResume'
 
 const COLS = 7
 const ROWS = 6
@@ -16,15 +18,17 @@ type Props = {
 
 export function Connect4App({ socket, connected, onBack }: Props) {
   const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
 
   useEffect(() => {
-    if (!room) return
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
     socket.on('miniRoomUpdated', onUpdate)
     return () => {
       socket.off('miniRoomUpdated', onUpdate)
     }
-  }, [socket, room])
+  }, [socket])
+
+  useMiniResume(socket, room, setRoom, 'connect4', playerName)
 
   if (!room) {
     return (
@@ -34,7 +38,10 @@ export function Connect4App({ socket, connected, onBack }: Props) {
         kind="connect4"
         title="Conecta 4"
         blurb="Crea una sala, comparte el código y alineen cuatro fichas."
-        onJoined={(r) => setRoom(r)}
+        onJoined={(r, name) => {
+          setPlayerName(name)
+          setRoom(r)
+        }}
         onBack={onBack}
       />
     )
@@ -42,7 +49,7 @@ export function Connect4App({ socket, connected, onBack }: Props) {
 
   const waiting = room.players.length < 2 && !room.started
   const c4 = room.c4
-  const myId = socket.id ?? ''
+  const myId = getStablePlayerId()
   const myMark = c4?.marks[myId]
   const myTurn = Boolean(c4 && myMark && c4.turn === myMark && !c4.winner)
   const winnerName =
@@ -65,7 +72,7 @@ export function Connect4App({ socket, connected, onBack }: Props) {
       <WaitingRoom
         roomId={room.roomId}
         onBack={onBack}
-        hint="Comparte el código para que tu pareja se una."
+        hint="Comparte el código para que tu pareja se una. Puedes cambiar de app; la sala se mantiene unos minutos."
         theme="connect4"
       />
     )

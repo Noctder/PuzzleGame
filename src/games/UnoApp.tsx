@@ -14,7 +14,9 @@ import {
 } from './unoLogic'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
+import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
+import { useMiniResume } from './useMiniResume'
 
 type Props = {
   socket: AppSocket
@@ -52,6 +54,7 @@ function rectCenter(el: Element | null) {
 
 export function UnoApp({ socket, connected, onBack }: Props) {
   const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [pendingWild, setPendingWild] = useState<UnoCard | null>(null)
   const [fly, setFly] = useState<FlyFx | null>(null)
   const [busy, setBusy] = useState(false)
@@ -85,6 +88,8 @@ export function UnoApp({ socket, connected, onBack }: Props) {
       socket.off('miniRoomUpdated', onUpdate)
     }
   }, [socket])
+
+  useMiniResume(socket, room, setRoom, 'uno', playerName)
 
   useEffect(() => {
     const top = room?.uno?.topDiscard
@@ -255,7 +260,10 @@ export function UnoApp({ socket, connected, onBack }: Props) {
         kind="uno"
         title="¡Uno!"
         blurb="El clásico de cartas a dos. Coincide color o número… y grita UNO."
-        onJoined={(r) => setRoom(r)}
+        onJoined={(r, name) => {
+          setPlayerName(name)
+          setRoom(r)
+        }}
         onBack={onBack}
       />
     )
@@ -263,7 +271,7 @@ export function UnoApp({ socket, connected, onBack }: Props) {
 
   const waiting = room.players.length < 2 && !room.started
   const uno = room.uno
-  const myId = socket.id ?? ''
+  const myId = getStablePlayerId()
   const rules: UnoHouseRules = uno?.rules ?? DEFAULT_UNO_RULES
   const pendingDraw = uno?.pendingDraw ?? 0
 
@@ -272,7 +280,7 @@ export function UnoApp({ socket, connected, onBack }: Props) {
       <WaitingRoom
         roomId={room.roomId}
         onBack={onBack}
-        hint="Comparte el código para que tu pareja se una."
+        hint="Comparte el código para que tu pareja se una. Puedes cambiar de app; la sala se mantiene unos minutos."
         theme="uno"
       />
     )

@@ -21,9 +21,11 @@ export function createSocket(): AppSocket {
   return io(resolveSocketUrl(), {
     autoConnect: true,
     reconnection: true,
-    reconnectionAttempts: 20,
+    reconnectionAttempts: 40,
     reconnectionDelay: 800,
-    timeout: 8000,
+    reconnectionDelayMax: 5000,
+    timeout: 20000,
+    // Móvil: al cambiar a WhatsApp el socket cae; dar más margen de ping
     transports: ['websocket', 'polling'],
   })
 }

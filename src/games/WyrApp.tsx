@@ -3,7 +3,9 @@ import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
+import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot, WyrHistoryEntry } from './minitypes'
+import { useMiniResume } from './useMiniResume'
 
 type Props = {
   socket: AppSocket
@@ -53,16 +55,18 @@ function WyrHistoryCard({
 
 export function WyrApp({ socket, connected, onBack }: Props) {
   const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [reviewTab, setReviewTab] = useState<'matches' | 'diffs'>('diffs')
 
   useEffect(() => {
-    if (!room) return
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
     socket.on('miniRoomUpdated', onUpdate)
     return () => {
       socket.off('miniRoomUpdated', onUpdate)
     }
-  }, [socket, room])
+  }, [socket])
+
+  useMiniResume(socket, room, setRoom, 'wyr', playerName)
 
   useEffect(() => {
     if (room?.wyr?.phase !== 'finished') return
@@ -79,7 +83,10 @@ export function WyrApp({ socket, connected, onBack }: Props) {
         kind="wyr"
         title="¿Qué prefieres?"
         blurb="Responden la misma pregunta y descubren si coinciden."
-        onJoined={(r) => setRoom(r)}
+        onJoined={(r, name) => {
+          setPlayerName(name)
+          setRoom(r)
+        }}
         onBack={onBack}
       />
     )
@@ -87,7 +94,7 @@ export function WyrApp({ socket, connected, onBack }: Props) {
 
   const waiting = room.players.length < 2 && !room.started
   const wyr = room.wyr
-  const myId = socket.id ?? ''
+  const myId = getStablePlayerId()
   const myVote = wyr?.votes[myId] ?? null
   const finished = wyr?.phase === 'finished'
   const lastIsFinal =
@@ -129,7 +136,7 @@ export function WyrApp({ socket, connected, onBack }: Props) {
       <WaitingRoom
         roomId={room.roomId}
         onBack={onBack}
-        hint="Comparte el código para que tu pareja se una."
+        hint="Comparte el código para que tu pareja se una. Puedes cambiar de app; la sala se mantiene unos minutos."
         theme="wyr"
       />
     )

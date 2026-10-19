@@ -399,7 +399,75 @@ app.get('/api/images/:id', (req, res) => {
 const httpServer = createServer(app)
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   cors: { origin: '*' },
+  // Móvil: al ir a WhatsApp el socket tarda en caer; más margen evita cortes falsos
+  pingInterval: 25000,
+  pingTimeout: 60000,
 })
+
+/** Tras desconectar, se guarda el asiento ~90s para poder reengancharse. */
+const MINI_GRACE_MS = 90_000
+const miniDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function miniGraceKey(roomId: string, playerId: string) {
+  return `${roomId}:${playerId}`
+}
+
+function cancelMiniGrace(roomId: string, playerId: string) {
+  const key = miniGraceKey(roomId, playerId)
+  const t = miniDisconnectTimers.get(key)
+  if (t) {
+    clearTimeout(t)
+    miniDisconnectTimers.delete(key)
+  }
+}
+
+function scheduleMiniPlayerRemoval(roomId: string, playerId: string) {
+  cancelMiniGrace(roomId, playerId)
+  const key = miniGraceKey(roomId, playerId)
+  const timer = setTimeout(() => {
+    miniDisconnectTimers.delete(key)
+    const room = miniRooms.get(roomId)
+    if (!room) return
+    const stillOnline = [...room.sockets.values()].includes(playerId)
+    if (stillOnline) return
+
+    room.players = room.players.filter((p) => p.id !== playerId)
+    if (room.players.length === 0) {
+      miniRooms.delete(roomId)
+      return
+    }
+    if (room.hostId === playerId) {
+      room.hostId = room.players[0]!.id
+    }
+    // Pareja abandonó de verdad: volver a espera (sin borrar el código)
+    room.started = false
+    Object.assign(room, initKindState(room.kind, room.players))
+    emitMiniRoom(room)
+  }, MINI_GRACE_MS)
+  miniDisconnectTimers.set(key, timer)
+}
+
+function bindMiniSocket(
+  room: MiniRoom,
+  socketId: string,
+  playerId: string,
+  socket: { join: (roomId: string) => void },
+) {
+  for (const [sid, pid] of [...room.sockets.entries()]) {
+    if (pid === playerId || sid === socketId) room.sockets.delete(sid)
+  }
+  room.sockets.set(socketId, playerId)
+  cancelMiniGrace(room.roomId, playerId)
+  socket.join(room.roomId)
+}
+
+function findMiniRoomByPlayer(playerId: string, kind?: MiniKind): MiniRoom | undefined {
+  for (const room of miniRooms.values()) {
+    if (kind && room.kind !== kind) continue
+    if (room.players.some((p) => p.id === playerId)) return room
+  }
+  return undefined
+}
 
 function emitMiniRoom(room: MiniRoom) {
   if (room.kind === 'battleship' || room.kind === 'uno') {
@@ -523,11 +591,27 @@ io.on('connection', (socket) => {
         return
       }
 
+      const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
+      const playerName = payload.playerName.trim().slice(0, 20)
+
+      // Si ya tiene sala (p. ej. reconexión), reutilizar el mismo código
+      const existing = findMiniRoomByPlayer(playerId, kind)
+      if (existing) {
+        bindMiniSocket(existing, socket.id, playerId, socket)
+        const me = existing.players.find((p) => p.id === playerId)
+        if (me) me.name = playerName
+        currentRoomId = existing.roomId
+        currentPlayerId = playerId
+        inMini = true
+        ack({ ok: true, room: publicMini(existing, playerId) })
+        emitMiniRoom(existing)
+        return
+      }
+
       const id = uniqueRoomCode()
-      const playerId = socket.id
       const player: PlayerInfo = {
         id: playerId,
-        name: payload.playerName.trim().slice(0, 20),
+        name: playerName,
         color: PLAYER_COLORS[0],
       }
       const players = [player]
@@ -560,33 +644,76 @@ io.on('connection', (socket) => {
         ack({ ok: false, error: 'No existe esa sala.' })
         return
       }
-      if (room.players.length >= 2) {
-        ack({ ok: false, error: 'La sala ya está llena (máximo 2).' })
-        return
-      }
       if (!payload.playerName?.trim()) {
         ack({ ok: false, error: 'Pon un nombre para jugar.' })
         return
       }
 
-      const playerId = socket.id
+      const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
+      const playerName = payload.playerName.trim().slice(0, 20)
+
+      // Ya eras de esta sala → reenganchar (evita “sala llena” tras corte)
+      const already = room.players.find((p) => p.id === playerId)
+      if (already) {
+        already.name = playerName
+        bindMiniSocket(room, socket.id, playerId, socket)
+        currentRoomId = roomId
+        currentPlayerId = playerId
+        inMini = true
+        ack({ ok: true, room: publicMini(room, playerId) })
+        emitMiniRoom(room)
+        return
+      }
+
+      if (room.players.length >= 2) {
+        ack({ ok: false, error: 'La sala ya está llena (máximo 2).' })
+        return
+      }
+
       const player: PlayerInfo = {
         id: playerId,
-        name: payload.playerName.trim().slice(0, 20),
+        name: playerName,
         color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
       }
       room.players.push(player)
-      room.sockets.set(socket.id, playerId)
+      bindMiniSocket(room, socket.id, playerId, socket)
       Object.assign(room, initKindState(room.kind, room.players))
       room.started = true
       currentRoomId = roomId
       currentPlayerId = playerId
       inMini = true
-      socket.join(roomId)
       ack({ ok: true, room: publicMini(room, playerId) })
       emitMiniRoom(room)
     } catch {
       ack({ ok: false, error: 'No se pudo unir a la sala.' })
+    }
+  })
+
+  socket.on('resumeMiniRoom', (payload, ack) => {
+    try {
+      const roomId = payload.roomId.trim().toUpperCase()
+      const playerId = (payload.playerId || '').trim().slice(0, 64)
+      const room = miniRooms.get(roomId)
+      if (!room || !playerId) {
+        ack({ ok: false, error: 'La sala ya no está disponible.' })
+        return
+      }
+      const me = room.players.find((p) => p.id === playerId)
+      if (!me) {
+        ack({ ok: false, error: 'Ya no estás en esa sala.' })
+        return
+      }
+      if (payload.playerName?.trim()) {
+        me.name = payload.playerName.trim().slice(0, 20)
+      }
+      bindMiniSocket(room, socket.id, playerId, socket)
+      currentRoomId = roomId
+      currentPlayerId = playerId
+      inMini = true
+      ack({ ok: true, room: publicMini(room, playerId) })
+      emitMiniRoom(room)
+    } catch {
+      ack({ ok: false, error: 'No se pudo recuperar la sala.' })
     }
   })
 
@@ -878,17 +1005,13 @@ io.on('connection', (socket) => {
 
     if (inMini) {
       const room = miniRooms.get(currentRoomId)
-      if (!room) return
+      if (!room || !currentPlayerId) return
+      // Solo soltar el socket: el asiento se guarda un rato (móvil / WhatsApp)
       room.sockets.delete(socket.id)
-      room.players = room.players.filter((p) => p.id !== currentPlayerId)
-      if (room.players.length === 0) {
-        miniRooms.delete(currentRoomId)
-        return
+      const stillHere = [...room.sockets.values()].includes(currentPlayerId)
+      if (!stillHere) {
+        scheduleMiniPlayerRemoval(currentRoomId, currentPlayerId)
       }
-      if (room.hostId === currentPlayerId) room.hostId = room.players[0].id
-      Object.assign(room, initKindState(room.kind, room.players))
-      room.started = room.players.length === 2
-      emitMiniRoom(room)
       return
     }
 

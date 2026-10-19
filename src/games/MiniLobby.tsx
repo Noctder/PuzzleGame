@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BrandShell } from '../components/BrandShell'
 import type { AppSocket } from '../socket'
+import { getStablePlayerId } from './playerId'
 import type { MiniKind, MiniRoomSnapshot } from './minitypes'
 
 type Props = {
@@ -36,27 +37,35 @@ export function MiniLobby({
   function create() {
     setBusy(true)
     setError(null)
-    socket.emit('createMiniRoom', { kind, playerName }, (result) => {
-      setBusy(false)
-      if (!result.ok) {
-        setError(result.error)
-        return
-      }
-      onJoined(result.room, playerName.trim())
-    })
+    socket.emit(
+      'createMiniRoom',
+      { kind, playerName, playerId: getStablePlayerId() },
+      (result) => {
+        setBusy(false)
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        onJoined(result.room, playerName.trim())
+      },
+    )
   }
 
   function join() {
     setBusy(true)
     setError(null)
-    socket.emit('joinMiniRoom', { roomId: roomCode, playerName }, (result) => {
-      setBusy(false)
-      if (!result.ok) {
-        setError(result.error)
-        return
-      }
-      onJoined(result.room, playerName.trim())
-    })
+    socket.emit(
+      'joinMiniRoom',
+      { roomId: roomCode, playerName, playerId: getStablePlayerId() },
+      (result) => {
+        setBusy(false)
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        onJoined(result.room, playerName.trim())
+      },
+    )
   }
 
   return (

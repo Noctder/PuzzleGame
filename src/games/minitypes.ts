@@ -116,11 +116,16 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
 
 export type MiniClientToServer = {
   createMiniRoom: (
-    payload: { kind: MiniKind; playerName: string },
+    payload: { kind: MiniKind; playerName: string; playerId: string },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   joinMiniRoom: (
-    payload: { roomId: string; playerName: string },
+    payload: { roomId: string; playerName: string; playerId: string },
+    ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
+  ) => void
+  /** Reenganche tras pérdida de socket (móvil / red). */
+  resumeMiniRoom: (
+    payload: { roomId: string; playerId: string; playerName: string },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   miniStart: () => void

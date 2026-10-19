@@ -12,7 +12,9 @@ import {
 import { playBnShotResult, unlockBnSfx } from './bnSfx'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
+import { getStablePlayerId } from './playerId'
 import type { BnShipDef, MiniRoomSnapshot } from './minitypes'
+import { useMiniResume } from './useMiniResume'
 
 type Props = {
   socket: AppSocket
@@ -22,6 +24,7 @@ type Props = {
 
 export function BattleshipApp({ socket, connected, onBack }: Props) {
   const [room, setRoom] = useState<MiniRoomSnapshot | null>(null)
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null)
   const [horizontal, setHorizontal] = useState(true)
   const lastSfxKey = useRef<string | null>(null)
@@ -33,6 +36,8 @@ export function BattleshipApp({ socket, connected, onBack }: Props) {
       socket.off('miniRoomUpdated', onUpdate)
     }
   }, [socket])
+
+  useMiniResume(socket, room, setRoom, 'battleship', playerName)
 
   useEffect(() => {
     const unlock = () => unlockBnSfx()
@@ -73,7 +78,10 @@ export function BattleshipApp({ socket, connected, onBack }: Props) {
         kind="battleship"
         title="Batalla naval"
         blurb="Coloca tu flota, dispara a ciegas y hunde los barcos de tu pareja."
-        onJoined={(r) => setRoom(r)}
+        onJoined={(r, name) => {
+          setPlayerName(name)
+          setRoom(r)
+        }}
         onBack={onBack}
       />
     )
@@ -81,7 +89,7 @@ export function BattleshipApp({ socket, connected, onBack }: Props) {
 
   const waiting = room.players.length < 2 && !room.started
   const bn = room.bn
-  const myId = socket.id ?? ''
+  const myId = getStablePlayerId()
   const size = bn?.size ?? 8
 
   if (waiting) {
@@ -89,7 +97,7 @@ export function BattleshipApp({ socket, connected, onBack }: Props) {
       <WaitingRoom
         roomId={room.roomId}
         onBack={onBack}
-        hint="Comparte el código para que tu pareja se una."
+        hint="Comparte el código para que tu pareja se una. Puedes cambiar de app; la sala se mantiene unos minutos."
         theme="battleship"
       />
     )

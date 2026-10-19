@@ -3250,13 +3250,25 @@
 }
 
 .uno-draw-pile img,
-.uno-discard img {
+.uno-discard img,
+.uno-discard .uno-card-face,
+.uno-discard .uno-card-face img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 10px;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
   display: block;
+}
+
+.uno-discard .uno-card-face {
+  display: block;
+  position: relative;
+  box-shadow: none;
+}
+
+.uno-discard .uno-card-face img {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
 }
 
 .uno-draw-pile span {
@@ -3310,11 +3322,11 @@
 .uno-hand {
   width: 100%;
   max-width: 100%;
-  /* Altura fija + padding superior: el “lift” de jugables no mueve el layout */
-  height: clamp(6.4rem, 20vw, 8.2rem);
+  /* Altura fija + padding: lift de jugables y badges de combo sin recortar */
+  height: clamp(6.8rem, 21vw, 8.6rem);
   overflow-x: scroll;
   overflow-y: hidden;
-  padding: 0.85rem 0 0.35rem;
+  padding: 1.05rem 0 0.4rem;
   box-sizing: border-box;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x;
@@ -3335,7 +3347,8 @@
   gap: 0;
   width: max-content;
   height: 100%;
-  padding-inline: 2.4rem;
+  /* Extra a los lados para que el círculo amarillo del combo no se corte */
+  padding-inline: 2.65rem;
   box-sizing: border-box;
 }
 
@@ -3401,13 +3414,51 @@
   transform: translateY(-40%) scale(0.94);
 }
 
-.uno-hand-card img {
+.uno-hand-card img,
+.uno-hand-card .uno-card-face {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 8px;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
   display: block;
+}
+
+.uno-hand-card .uno-card-face {
+  position: relative;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+  background: rgba(12, 28, 18, 0.85);
+  overflow: hidden;
+}
+
+.uno-hand-card .uno-card-face img {
+  box-shadow: none;
+}
+
+.uno-card-face.is-loading img.is-pending {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+}
+
+.uno-card-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28%;
+  aspect-ratio: 1;
+  max-width: 1.6rem;
+  max-height: 1.6rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 230, 140, 0.95);
+  animation: uno-card-spin 0.7s linear infinite;
+  box-sizing: border-box;
+}
+
+@keyframes uno-card-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .uno-hand-card.is-playable {
@@ -3728,10 +3779,11 @@
 
 .uno-combo-n {
   position: absolute;
-  top: -0.35rem;
-  right: -0.25rem;
-  width: 1.15rem;
-  height: 1.15rem;
+  top: -0.4rem;
+  right: -0.15rem;
+  z-index: 4;
+  width: 1.2rem;
+  height: 1.2rem;
   border-radius: 50%;
   background: #f9a825;
   color: #1a1a1a;
@@ -3740,6 +3792,7 @@
   display: grid;
   place-items: center;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 
 .uno-hand-card {

@@ -29,6 +29,7 @@ type Props = {
 const COLORS: UnoColor[] = ['R', 'B', 'G', 'Y']
 
 type FlyFx = {
+  id: string
   src: string
   from: { x: number; y: number; w: number; h: number }
   to: { x: number; y: number; w: number; h: number }
@@ -88,6 +89,61 @@ function parseComboCount(lastAction: string | null | undefined): number {
   return m ? Number(m[1]) || 0 : 0
 }
 
+/** Imagen de carta con placeholder de carga (evita hueco vacío en móvil). */
+function UnoCardImg({
+  sprite,
+  alt = '',
+  className = '',
+}: {
+  sprite: string
+  alt?: string
+  className?: string
+}) {
+  const src = spriteUrl(sprite)
+  const [ready, setReady] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const probe = new Image()
+    probe.src = src
+    return probe.complete && probe.naturalWidth > 0
+  })
+
+  useEffect(() => {
+    let alive = true
+    const probe = new Image()
+    const mark = () => {
+      if (alive) setReady(true)
+    }
+    if (probe.complete && probe.naturalWidth > 0) {
+      setReady(true)
+      return () => {
+        alive = false
+      }
+    }
+    setReady(false)
+    probe.onload = mark
+    probe.onerror = mark
+    probe.src = src
+    return () => {
+      alive = false
+      probe.onload = null
+      probe.onerror = null
+    }
+  }, [src])
+
+  return (
+    <span className={`uno-card-face ${ready ? 'is-ready' : 'is-loading'} ${className}`.trim()}>
+      {!ready && <span className="uno-card-spinner" aria-hidden />}
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        className={ready ? '' : 'is-pending'}
+        onLoad={() => setReady(true)}
+      />
+    </span>
+  )
+}
+
 export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerName }: Props) {
   const [room, setRoom] = useState<MiniRoomSnapshot | null>(initialRoom ?? null)
   const [playerName, setPlayerName] = useState(
@@ -106,11 +162,18 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const [oppHide, setOppHide] = useState(0)
   /** Cartas que ya “salieron” en animación de jugada (aún en estado servidor) */
   const [flyingOut, setFlyingOut] = useState<Set<string>>(() => new Set())
-  /** Top optimista / congelado durante combo */
+  /** Carta que acaba de aterrizar en el FX (aún no “cerramos” al servidor) */
   const [localTop, setLocalTop] = useState<UnoCard | null>(null)
-  const [frozenTop, setFrozenTop] = useState<UnoCard | null>(null)
+  /** Carta en el descarte ANTES del vuelo (evita ver la nueva ya puesta mientras vuela) */
+  const [heldTop, setHeldTop] = useState<UnoCard | null>(null)
+  /** Mensaje de acción congelado durante el FX */
+  const [heldAction, setHeldAction] = useState<string | null>(null)
+  /** true mientras corre animación de descarte */
+  const [discardFx, setDiscardFx] = useState(false)
   /** Chip ×N sobre el descarte */
   const [comboChip, setComboChip] = useState<number | null>(null)
+  /** Borrador de reglas: solo se aplica al cerrar el modal */
+  const [draftRules, setDraftRules] = useState<UnoHouseRules | null>(null)
   /** Mantener el conteo visual del rival mientras vuelan cartas del combo */
   const [oppVisualPad, setOppVisualPad] = useState(0)
   const [handScroll, setHandScroll] = useState({ left: false, right: false })
@@ -122,6 +185,10 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const oppRef = useRef<HTMLDivElement>(null)
   const prevTopId = useRef<string | null>(null)
   const prevTopCard = useRef<UnoCard | null>(null)
+  /** Top/acción anteriores al último cambio de servidor (FX del rival) */
+  const topBeforeChange = useRef<UnoCard | null>(null)
+  const actionBeforeChange = useRef<string | null>(null)
+  const prevLastAction = useRef<string | null>(null)
   const prevHandLen = useRef<number | null>(null)
   const prevOppCount = useRef<number | null>(null)
   const prevReshuffleKey = useRef<string | null>(null)
@@ -145,21 +212,39 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     schedulePlay(320, () => setDiscardPop(false))
   }
 
+  /** Cierra busy/fly; flyingOut/localTop se limpian al confirmar la mano del servidor. */
   function endPlaySeq() {
     playSeqActive.current = false
     setFly(null)
-    setFlyingOut(new Set())
-    setLocalTop(null)
-    setFrozenTop(null)
     setComboChip(null)
     setOppVisualPad(0)
     setBusy(false)
   }
 
+  function clearHandGhosts() {
+    setFlyingOut(new Set())
+    setLocalTop(null)
+    setHeldTop(null)
+    setHeldAction(null)
+    setDiscardFx(false)
+    setComboChip(null)
+  }
+
+  function beginDiscardFx(fromTop: UnoCard | null, fromAction: string | null) {
+    setHeldTop(fromTop)
+    setHeldAction(fromAction)
+    setLocalTop(null)
+    setDiscardFx(true)
+  }
+
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => {
       setRoom(next)
-      if (!playSeqActive.current) setCombo([])
+      if (!playSeqActive.current) {
+        setCombo([])
+        // Servidor manda: alinear descarte (por si quedó un localTop colgado)
+        setLocalTop(null)
+      }
     }
     socket.on('miniRoomUpdated', onUpdate)
     return () => {
@@ -175,23 +260,36 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
   useEffect(() => {
     const top = room?.uno?.topDiscard
-    if (!top) return
+    const action = room?.uno?.lastAction ?? null
+    if (!top) {
+      prevLastAction.current = action
+      return
+    }
     if (prevTopId.current === null) {
       prevTopId.current = top.id
       prevTopCard.current = top
+      prevLastAction.current = action
       return
     }
-    if (playSeqActive.current) {
-      // La secuencia de jugada controla pops / top visual
+    if (prevTopId.current === top.id) {
+      prevLastAction.current = action
       return
     }
-    if (prevTopId.current === top.id) return
+    // Snapshots del estado anterior (el rival aún no ha “visto” aterrizar la carta)
+    topBeforeChange.current = prevTopCard.current
+    actionBeforeChange.current = prevLastAction.current
     prevTopId.current = top.id
     prevTopCard.current = top
+    prevLastAction.current = action
+
+    if (playSeqActive.current) return
+    // Jugadas del rival: el FX de opp hace el pop; evita adelantar visualmente
+    if ((room?.uno?.lastPlayedCards?.length ?? 0) > 0) return
+
     setDiscardPop(true)
     const t = window.setTimeout(() => setDiscardPop(false), 380)
     return () => window.clearTimeout(t)
-  }, [room?.uno?.topDiscard?.id])
+  }, [room?.uno?.topDiscard?.id, room?.uno?.lastAction, room?.uno?.lastPlayedCards?.length])
 
   useEffect(() => {
     const uno = room?.uno
@@ -204,42 +302,59 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     return () => window.clearTimeout(t)
   }, [room?.uno?.lastReshuffled, room?.uno?.lastAction, room?.uno?.lastDrawCount, room?.uno?.drawCount])
 
+  const handSpriteKey = room?.uno?.myHand.map((c) => c.sprite).join('|') ?? ''
+
+  // Precargar sprites de la mano (móvil / red lenta: evita “cartas vacías”)
+  useEffect(() => {
+    if (!handSpriteKey) return
+    for (const sprite of handSpriteKey.split('|')) {
+      if (!sprite) continue
+      const img = new Image()
+      img.src = spriteUrl(sprite)
+    }
+  }, [handSpriteKey])
+
   useEffect(() => {
     const uno = room?.uno
     const len = uno?.myHand.length
     if (len == null) return
+    // Primera vez: tratar como mano vacía para animar el reparto inicial
     if (prevHandLen.current === null) {
-      prevHandLen.current = len
-      return
+      prevHandLen.current = 0
     }
     const gained = len - prevHandLen.current
     prevHandLen.current = len
     if (gained <= 0) {
       if (gained < 0) {
         setHandHide(0)
-        if (!playSeqActive.current) {
-          setFlyingOut(new Set())
-          setLocalTop(null)
-          setComboChip(null)
-        }
+        clearHandGhosts()
+        playSeqActive.current = false
+        setBusy(false)
       }
       return
     }
 
-    const count = Math.min(Math.max(gained, uno?.lastDrawCount ?? gained), 12)
+    // Robo real: lastDrawCount alineado. Reparto/rematch: gained (p. ej. 7).
+    const drawN = uno?.lastDrawCount ?? 0
+    const fromDraw = drawN > 0 && Math.abs(drawN - gained) <= 1
+    const count = Math.min(fromDraw ? Math.max(gained, drawN) : gained, 12)
+
+    clearHandGhosts()
     setHandHide(count)
+
     const sizeEl = drawRef.current
     let i = 0
     let cancelled = false
+    let finished = false
     const timers: number[] = []
     const startDelay = uno?.lastReshuffled ? 420 : 0
-    const flyMs = 300
-    const gapMs = 70
+    const flyMs = count >= 5 ? 220 : 300
+    const gapMs = count >= 5 ? 55 : 70
 
     const tick = () => {
       if (cancelled) return
       const { from, to } = flyBetween(drawRef.current, handRef.current, sizeEl)
-      setFly({ src: '/uno/back.png', from, to, ms: flyMs })
+      setFly({ id: `deal-${i}`, src: '/uno/back.png', from, to, ms: flyMs })
       i++
       timers.push(
         window.setTimeout(() => {
@@ -247,7 +362,10 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
           setFly(null)
           setHandHide((h) => Math.max(0, h - 1))
           if (i < count) timers.push(window.setTimeout(tick, gapMs))
-          else setBusy(false)
+          else {
+            finished = true
+            setBusy(false)
+          }
         }, flyMs),
       )
     }
@@ -255,6 +373,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     return () => {
       cancelled = true
       timers.forEach((id) => window.clearTimeout(id))
+      if (!finished) setHandHide(0)
     }
   }, [room?.uno?.myHand.length, room?.uno?.lastDrawCount, room?.uno?.lastReshuffled])
 
@@ -282,7 +401,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       const tick = () => {
         if (cancelled) return
         const { from, to } = flyBetween(drawRef.current, oppRef.current, sizeEl)
-        setFly({ src: '/uno/back.png', from, to, ms: flyMs })
+        setFly({ id: `opp-draw-${i}`, src: '/uno/back.png', from, to, ms: flyMs })
         i++
         timers.push(
           window.setTimeout(() => {
@@ -307,36 +426,32 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     if (playSeqActive.current) return
 
+    const played = uno?.lastPlayedCards ?? []
     const comboN = parseComboCount(uno?.lastAction)
-    const n = Math.min(Math.max(lost, comboN || lost), 10)
+    const n = Math.min(Math.max(lost, played.length || comboN || lost), 10)
     if (n < 1) return
 
-    // Rival jugó (1 carta o combo): vuelo(s) desde su mano → descarte
+    // Rival jugó: cada carta del combo con su sprite real
     playSeqActive.current = true
     setBusy(true)
     clearPlayTimers()
-    setFrozenTop(prevTopCard.current)
-    setLocalTop(null)
+    beginDiscardFx(topBeforeChange.current, actionBeforeChange.current)
     setComboChip(null)
     setOppVisualPad(n)
 
-    const flyMs = n > 1 ? 220 : 280
-    const gapMs = 70
-    const faceSrc = uno?.topDiscard ? spriteUrl(uno.topDiscard.sprite) : '/uno/back.png'
+    const flyMs = n > 1 ? 240 : 280
+    const gapMs = 80
     const sizeEl = discardRef.current
     let i = 0
     let cancelled = false
 
     const finishRemote = () => {
-      if (cancelled) return
-      const top = uno?.topDiscard ?? null
-      if (top) {
-        prevTopId.current = top.id
-        prevTopCard.current = top
+      const topCard = uno?.topDiscard ?? null
+      if (topCard) {
+        prevTopId.current = topCard.id
+        prevTopCard.current = topCard
       }
-      setFrozenTop(null)
-      setLocalTop(null)
-      setComboChip(null)
+      clearHandGhosts()
       setOppVisualPad(0)
       setFly(null)
       playSeqActive.current = false
@@ -345,30 +460,21 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     const tick = () => {
       if (cancelled) return
-      const next = i + 1
-      const isLast = next >= n
+      const card = played[i]
+      const src = card ? spriteUrl(card.sprite) : '/uno/back.png'
       const { from, to } = flyBetween(oppRef.current, discardRef.current, sizeEl)
-      setFly({
-        src: isLast ? faceSrc : '/uno/back.png',
-        from,
-        to,
-        ms: flyMs,
-      })
-      i = next
+      setFly({ id: `opp-play-${i}-${card?.id ?? i}`, src, from, to, ms: flyMs })
+      const landed = card
+      i++
       schedulePlay(flyMs, () => {
         if (cancelled) return
         setFly(null)
+        if (landed) setLocalTop(landed)
         setOppVisualPad((p) => Math.max(0, p - 1))
         if (n > 1) setComboChip(i)
-        if (isLast) {
-          if (uno?.topDiscard) setLocalTop(uno.topDiscard)
-          setFrozenTop(null)
-          bumpDiscardPop()
-          schedulePlay(90, finishRemote)
-        } else {
-          bumpDiscardPop()
-          schedulePlay(gapMs, tick)
-        }
+        bumpDiscardPop()
+        if (i >= n) schedulePlay(100, finishRemote)
+        else schedulePlay(gapMs, tick)
       })
     }
     tick()
@@ -376,6 +482,16 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     return () => {
       cancelled = true
       clearPlayTimers()
+      playSeqActive.current = false
+      setBusy(false)
+      setFly(null)
+      setOppVisualPad(0)
+      clearHandGhosts()
+      const topCard = room?.uno?.topDiscard
+      if (topCard) {
+        prevTopId.current = topCard.id
+        prevTopCard.current = topCard
+      }
     }
   }, [room?.uno?.opponentCount, room?.uno?.lastDrawCount, room?.uno?.lastReshuffled])
 
@@ -457,7 +573,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
   const myTurn = Boolean(uno && uno.phase === 'playing' && uno.turnPlayerId === myId)
   const top = uno?.topDiscard ?? null
-  const displayTop = localTop ?? frozenTop ?? top
+  // Durante el vuelo: carta anterior (held) → al aterrizar: localTop → luego servidor
+  const displayTop = discardFx ? localTop ?? heldTop ?? top : top
+  const displayAction = discardFx ? heldAction ?? uno?.lastAction : uno?.lastAction
   const currentColor = uno?.currentColor ?? 'R'
   const playable = playableIds(uno?.myHand ?? [], top, currentColor, pendingDraw)
   const hand = uno?.myHand ?? []
@@ -507,14 +625,13 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
     playSeqActive.current = true
     clearPlayTimers()
-    setFrozenTop(null)
-    setLocalTop(null)
+    beginDiscardFx(top, uno?.lastAction ?? null)
     setComboChip(null)
     setFlyingOut(new Set())
 
     const multi = shots.length > 1
-    const flyMs = multi ? 240 : 300
-    const gapMs = 70
+    const flyMs = multi ? 260 : 300
+    const gapMs = 90
     let i = 0
 
     const finish = () => {
@@ -525,9 +642,17 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         prevTopId.current = last.card.id
         prevTopCard.current = last.card
       }
-      schedulePlay(120, () => {
+      schedulePlay(80, () => {
         endPlaySeq()
         setCombo([])
+        // Quitar held: el servidor ya trae el top nuevo
+        setHeldTop(null)
+        setHeldAction(null)
+        setDiscardFx(false)
+        setLocalTop(null)
+      })
+      schedulePlay(2500, () => {
+        clearHandGhosts()
       })
     }
 
@@ -544,7 +669,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       })
       const toPos = rectCenter(discardRef.current)
       const size = cardSize(discardRef.current)
+      // key/id nuevo por carta → reinicia animación y el src correcto (azul vs verde)
       setFly({
+        id: `play-${shot.id}-${i}`,
         src: shot.src,
         from: { x: shot.from.x, y: shot.from.y, w: size.w, h: size.h },
         to: { x: toPos.x, y: toPos.y, w: size.w, h: size.h },
@@ -632,10 +759,30 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     window.setTimeout(() => setBusy(false), 3200)
   }
 
-  function toggleRule(key: keyof UnoHouseRules) {
-    const next = { ...rules, [key]: !rules[key] }
+  function openRules() {
+    setDraftRules({ ...rules })
+    setRulesOpen(true)
+  }
+
+  function toggleDraftRule(key: keyof UnoHouseRules) {
+    setDraftRules((prev) => {
+      const base = prev ?? rules
+      return { ...base, [key]: !base[key] }
+    })
+  }
+
+  function closeRules() {
+    const draft = draftRules
+    setRulesOpen(false)
+    setDraftRules(null)
+    if (!draft) return
+    const changed =
+      draft.stackPlus !== rules.stackPlus ||
+      draft.insane !== rules.insane ||
+      draft.swapCard !== rules.swapCard
+    if (!changed) return
     setCombo([])
-    socket.emit('unoSetRules', next)
+    socket.emit('unoSetRules', draft)
   }
 
   const iWon = Boolean(uno?.winnerId && uno.winnerId === myId)
@@ -670,7 +817,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
           <button
             type="button"
             className="uno-rules-btn"
-            onClick={() => setRulesOpen(true)}
+            onClick={openRules}
             title="Reglas extras"
             aria-label="Reglas extras"
           >
@@ -680,7 +827,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       />
 
       <div className="uno-wrap">
-        <p className="uno-action">{uno?.lastAction || '\u00a0'}</p>
+        <p className="uno-action">{displayAction || '\u00a0'}</p>
 
         {pendingDraw > 0 && (
           <p className="uno-pending">
@@ -732,7 +879,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
             className={`uno-discard color-${currentColor} ${discardPop ? 'is-pop' : ''}`}
           >
             {displayTop ? (
-              <img src={spriteUrl(displayTop.sprite)} alt="Descarte" draggable={false} />
+              <UnoCardImg sprite={displayTop.sprite} alt="Descarte" />
             ) : (
               <span className="uno-empty">—</span>
             )}
@@ -784,7 +931,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
                     disabled={!ok && !inCombo}
                     onClick={() => tryPlay(c)}
                   >
-                    <img src={spriteUrl(c.sprite)} alt="" draggable={false} />
+                    <UnoCardImg sprite={c.sprite} />
                     {inCombo && (
                       <span className="uno-combo-n">{combo.indexOf(c.id) + 1}</span>
                     )}
@@ -864,6 +1011,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
       {fly && (
         <img
+          key={fly.id}
           className="uno-fly"
           src={fly.src}
           alt=""
@@ -909,27 +1057,28 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         </div>
       )}
 
-      {rulesOpen && (
+      {rulesOpen && draftRules && (
         <div
           className="uno-rules-modal"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setRulesOpen(false)
+            if (e.target === e.currentTarget) closeRules()
           }}
         >
           <div className="uno-rules-card">
             <p className="uno-rules-eyebrow">Reglas extras</p>
             <h2>Emoción al gusto</h2>
             <p className="uno-rules-note">
-              Al activar o desactivar una opción se reinicia la partida (se mantiene el marcador).
+              Marca lo que quieras. Al cerrar se aplica y se reinicia la ronda una sola vez (se
+              mantiene el marcador).
             </p>
 
             <label className="uno-rule-row">
               <input
                 type="checkbox"
-                checked={rules.stackPlus}
-                onChange={() => toggleRule('stackPlus')}
+                checked={draftRules.stackPlus}
+                onChange={() => toggleDraftRule('stackPlus')}
               />
               <span>
                 <strong>Defensa contra cartas +</strong>
@@ -942,8 +1091,8 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
             <label className="uno-rule-row">
               <input
                 type="checkbox"
-                checked={rules.insane}
-                onChange={() => toggleRule('insane')}
+                checked={draftRules.insane}
+                onChange={() => toggleDraftRule('insane')}
               />
               <span>
                 <strong>Modo insano</strong>
@@ -956,8 +1105,8 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
             <label className="uno-rule-row">
               <input
                 type="checkbox"
-                checked={rules.swapCard}
-                onChange={() => toggleRule('swapCard')}
+                checked={draftRules.swapCard}
+                onChange={() => toggleDraftRule('swapCard')}
               />
               <span>
                 <strong>Carta intercambio</strong>
@@ -968,7 +1117,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
               </span>
             </label>
 
-            <button type="button" className="ghost" onClick={() => setRulesOpen(false)}>
+            <button type="button" className="ghost" onClick={closeRules}>
               Cerrar
             </button>
           </div>

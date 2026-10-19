@@ -36,6 +36,7 @@ export function emptyUno(
       lastReshuffled: false,
       rules: { ...rules },
       pendingDraw: 0,
+      lastPlayedCards: [],
     }
   }
   return dealNewRound(players, scores, rules)
@@ -89,6 +90,7 @@ function dealNewRound(
     lastReshuffled: false,
     rules: { ...rules },
     pendingDraw: 0,
+    lastPlayedCards: [],
   }
 
   if (starter.kind === 'draw2' && turnPlayerId) {
@@ -167,6 +169,7 @@ export function publicUno(state: UnoState, viewerId: string): UnoPublicState {
     lastReshuffled: state.lastReshuffled,
     rules: { ...rules },
     pendingDraw: state.pendingDraw ?? 0,
+    lastPlayedCards: [...(state.lastPlayedCards ?? [])],
   }
 }
 
@@ -200,6 +203,7 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
     state.pendingDraw = 0
     state.lastDrawCount = n
     state.lastReshuffled = false
+    state.lastPlayedCards = []
     state.lastAction = `Recibió +${n} acumulado`
     passTurn(state, playerId)
     return true
@@ -228,6 +232,7 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
       state.lastAction = msg
       state.lastDrawCount = drawn
       state.lastReshuffled = reshuffled
+      state.lastPlayedCards = []
       keepTurn(state, playerId)
       return true
     }
@@ -237,6 +242,7 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
     state.lastAction = 'No hay cartas para robar'
     state.lastDrawCount = 0
     state.lastReshuffled = false
+    state.lastPlayedCards = []
     return false
   }
 
@@ -245,6 +251,7 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
   state.lastAction = msg
   state.lastDrawCount = drawn
   state.lastReshuffled = reshuffled
+  state.lastPlayedCards = []
   passTurn(state, playerId)
   return true
 }
@@ -313,6 +320,7 @@ export function applyUnoPlay(
     state.discardPile.push(c)
   }
 
+  state.lastPlayedCards = cards.map((c) => ({ ...c }))
   state.lastDrawCount = 0
   state.lastReshuffled = false
 

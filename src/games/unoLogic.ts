@@ -47,6 +47,8 @@ export type UnoState = {
   rules: UnoHouseRules
   /** Penalización acumulada pendiente (+2/+4 con defensa) */
   pendingDraw: number
+  /** Cartas de la última jugada (para animar combo con colores correctos) */
+  lastPlayedCards: UnoCard[]
 }
 
 /** Vista filtrada por jugador */
@@ -65,6 +67,7 @@ export type UnoPublicState = {
   lastReshuffled: boolean
   rules: UnoHouseRules
   pendingDraw: number
+  lastPlayedCards: UnoCard[]
 }
 
 const COLORS: UnoColor[] = ['R', 'B', 'G', 'Y']

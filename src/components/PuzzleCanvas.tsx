@@ -400,8 +400,19 @@ export function PuzzleCanvas({
       {showRotateHint && <RotateHint onContinue={() => setAllowPortrait(true)} />}
 
       {room.completed && (
-        <div className="win-banner">
-          <p>¡Completado en {formatTime(elapsed)}!</p>
+        <div className="win-banner" role="dialog" aria-label="Puzzle completado">
+          <div className="win-confetti" aria-hidden>
+            {Array.from({ length: 18 }, (_, i) => (
+              <span
+                key={i}
+                className={`win-confetti-bit bit-${i % 6}`}
+                style={{ left: `${6 + (i % 12) * 7.5}%`, animationDelay: `${(i % 8) * 0.05}s` }}
+              />
+            ))}
+          </div>
+          <p className="win-banner-eyebrow">¡Lo lograron!</p>
+          <p className="win-banner-title">Puzzle completo</p>
+          <p className="win-banner-time">En {formatTime(elapsed)}</p>
           <div className="win-actions">
             <button type="button" className="primary" onClick={onRestart}>
               Reiniciar mismo puzzle

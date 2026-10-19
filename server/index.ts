@@ -25,6 +25,7 @@ import {
   initKindState,
   nextWyr,
   publicMini,
+  randomPlaceFleet,
   revealWyr,
   tryPlaceShip,
   unplaceShip,
@@ -793,7 +794,9 @@ io.on('connection', (socket) => {
     if (!mark || room.c4.turn !== mark) return
     const idx = dropConnect4(room.c4.board, payload.col, mark)
     if (idx === null) return
-    const winner = checkConnect4Winner(room.c4.board, idx)
+    const { winner, winningCells } = checkConnect4Winner(room.c4.board, idx)
+    room.c4.lastMove = { index: idx, mark }
+    room.c4.winningCells = winningCells
     room.c4.winner = winner
     if (winner === 'R' || winner === 'Y') {
       const winnerId = Object.entries(room.c4.marks).find(([, m]) => m === winner)?.[0]
@@ -841,6 +844,17 @@ io.on('connection', (socket) => {
     const board = room.bnFull.boards[currentPlayerId]
     if (!board) return
     if (!unplaceShip(board, payload.shipId)) return
+    board.ready = false
+    emitMiniRoom(room)
+  })
+
+  socket.on('bnAutoPlace', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.bnFull || room.bnFull.phase !== 'placing') return
+    const board = room.bnFull.boards[currentPlayerId]
+    if (!board || board.ready) return
+    if (!randomPlaceFleet(board, room.bnFull.size)) return
     board.ready = false
     emitMiniRoom(room)
   })

@@ -46,6 +46,8 @@ export function emptyConnect4(players: PlayerInfo[]): C4State {
     marks,
     winner: null,
     scores,
+    lastMove: null,
+    winningCells: [],
   }
 }
 
@@ -80,13 +82,25 @@ export function emptyBattleship(players: PlayerInfo[]): BnState {
   }
 }
 
+function shuffleWyrOrder(): number[] {
+  const order = WYR_QUESTIONS.map((_, i) => i)
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j]!, order[i]!]
+  }
+  return order
+}
+
 export function emptyWyr(players: PlayerInfo[]): WyrState {
   const votes: Record<string, 'a' | 'b' | null> = {}
   for (const p of players) votes[p.id] = null
-  const q = WYR_QUESTIONS[0]
+  const questionOrder = shuffleWyrOrder()
+  const first = questionOrder[0] ?? 0
+  const q = WYR_QUESTIONS[first]!
   return {
     questionIndex: 0,
     question: q,
+    questionOrder,
     votes,
     revealed: false,
     total: WYR_QUESTIONS.length,
@@ -128,9 +142,12 @@ export function dropConnect4(
   return null
 }
 
-export function checkConnect4Winner(board: C4Cell[], lastIndex: number): 'R' | 'Y' | 'draw' | null {
+export function checkConnect4Winner(
+  board: C4Cell[],
+  lastIndex: number,
+): { winner: 'R' | 'Y' | 'draw' | null; winningCells: number[] } {
   const mark = board[lastIndex]
-  if (!mark) return null
+  if (!mark) return { winner: null, winningCells: [] }
   const col = lastIndex % C4_COLS
   const row = Math.floor(lastIndex / C4_COLS)
 
@@ -142,21 +159,55 @@ export function checkConnect4Winner(board: C4Cell[], lastIndex: number): 'R' | '
   ]
 
   for (const [dr, dc] of dirs) {
-    let count = 1
+    const cells = [lastIndex]
     for (const sign of [1, -1]) {
       for (let step = 1; step < 4; step++) {
         const r = row + dr * sign * step
         const c = col + dc * sign * step
         if (r < 0 || r >= C4_ROWS || c < 0 || c >= C4_COLS) break
-        if (board[r * C4_COLS + c] !== mark) break
-        count++
+        const i = r * C4_COLS + c
+        if (board[i] !== mark) break
+        cells.push(i)
       }
     }
-    if (count >= 4) return mark
+    if (cells.length >= 4) return { winner: mark, winningCells: cells }
   }
 
-  if (board.every((c) => c)) return 'draw'
-  return null
+  if (board.every((c) => c)) return { winner: 'draw', winningCells: [] }
+  return { winner: null, winningCells: [] }
+}
+
+/** Coloca toda la flota al azar sin solapar ni salir del tablero. */
+export function randomPlaceFleet(board: BnState['boards'][string], size: number): boolean {
+  if (board.ready) return false
+
+  for (let round = 0; round < 40; round++) {
+    for (const s of board.ships) s.cells = null
+    let ok = true
+    for (const ship of board.ships) {
+      let placed = false
+      for (let attempt = 0; attempt < 250; attempt++) {
+        const horizontal = Math.random() < 0.5
+        const maxR = horizontal ? size : size - ship.length + 1
+        const maxC = horizontal ? size - ship.length + 1 : size
+        if (maxR <= 0 || maxC <= 0) break
+        const row = Math.floor(Math.random() * maxR)
+        const col = Math.floor(Math.random() * maxC)
+        if (tryPlaceShip(board, ship.id, row, col, horizontal, size)) {
+          placed = true
+          break
+        }
+      }
+      if (!placed) {
+        ok = false
+        break
+      }
+    }
+    if (ok) return true
+  }
+
+  for (const s of board.ships) s.cells = null
+  return false
 }
 
 function cellKey(row: number, col: number) {
@@ -406,12 +457,18 @@ export function nextWyr(state: WyrState, players: PlayerInfo[]): WyrState {
   }
 
   const nextIndex = state.questionIndex + 1
+  const order =
+    state.questionOrder?.length === WYR_QUESTIONS.length
+      ? state.questionOrder
+      : shuffleWyrOrder()
+  const qIndex = order[nextIndex] ?? nextIndex
   const votes: Record<string, 'a' | 'b' | null> = {}
   for (const p of players) votes[p.id] = null
   return {
     ...state,
     questionIndex: nextIndex,
-    question: WYR_QUESTIONS[nextIndex],
+    questionOrder: order,
+    question: WYR_QUESTIONS[qIndex]!,
     votes,
     revealed: false,
     total: WYR_QUESTIONS.length,

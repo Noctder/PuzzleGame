@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
-import type { MiniRoomSnapshot } from './minitypes'
+import type { C4Cell, MiniRoomSnapshot } from './minitypes'
 import { useMiniResume } from './useMiniResume'
 
 const COLS = 7
@@ -29,6 +29,10 @@ export function Connect4App({
   const [playerName, setPlayerName] = useState(
     () => initialPlayerName || localStorage.getItem('puzzle-name') || '',
   )
+  const [dropAnim, setDropAnim] = useState<{ index: number; rows: number } | null>(null)
+  const [showResult, setShowResult] = useState(false)
+  const prevBoard = useRef<C4Cell[] | null>(null)
+  const dropTimer = useRef<number | null>(null)
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
@@ -39,6 +43,39 @@ export function Connect4App({
   }, [socket])
 
   useMiniResume(socket, room, setRoom, 'connect4', playerName)
+
+  useEffect(() => {
+    const board = room?.c4?.board
+    if (!board) return
+    const last = room?.c4?.lastMove
+    const prev = prevBoard.current
+    prevBoard.current = [...board]
+
+    if (!last || !prev) return
+    if (prev[last.index]) return
+
+    const row = Math.floor(last.index / COLS)
+    const rowsFallen = row + 1
+    if (dropTimer.current) window.clearTimeout(dropTimer.current)
+    setDropAnim({ index: last.index, rows: rowsFallen })
+    setShowResult(false)
+    const ms = Math.min(120 + rowsFallen * 70, 520)
+    dropTimer.current = window.setTimeout(() => {
+      setDropAnim(null)
+      if (room?.c4?.winner) setShowResult(true)
+    }, ms)
+    return () => {
+      if (dropTimer.current) window.clearTimeout(dropTimer.current)
+    }
+  }, [room?.c4?.board, room?.c4?.lastMove?.index, room?.c4?.winner])
+
+  useEffect(() => {
+    if (!room?.c4?.winner) {
+      setShowResult(false)
+      return
+    }
+    if (!dropAnim) setShowResult(true)
+  }, [room?.c4?.winner, dropAnim])
 
   if (!room) {
     return (
@@ -61,11 +98,14 @@ export function Connect4App({
   const c4 = room.c4
   const myId = getStablePlayerId()
   const myMark = c4?.marks[myId]
-  const myTurn = Boolean(c4 && myMark && c4.turn === myMark && !c4.winner)
+  const animating = Boolean(dropAnim)
+  const myTurn = Boolean(c4 && myMark && c4.turn === myMark && !c4.winner && !animating)
+  const iWon = Boolean(c4?.winner && c4.winner !== 'draw' && myMark && c4.winner === myMark)
   const winnerName =
     c4?.winner && c4.winner !== 'draw'
       ? room.players.find((p) => c4.marks[p.id] === c4.winner)?.name ?? c4.winner
       : null
+  const winSet = new Set(c4?.winningCells ?? [])
 
   const status = waiting
     ? 'Esperando pareja…'
@@ -73,9 +113,11 @@ export function Connect4App({
       ? 'Empate'
       : winnerName
         ? `Gana ${winnerName}`
-        : myTurn
-          ? 'Tu turno'
-          : 'Turno de tu pareja'
+        : animating
+          ? '…'
+          : myTurn
+            ? 'Tu turno'
+            : 'Turno de tu pareja'
 
   if (waiting) {
     return (
@@ -106,37 +148,56 @@ export function Connect4App({
       />
 
       <div className="c4-wrap">
-        {c4?.winner && (
-          <div className="mini-result">
+        {showResult && c4?.winner && (
+          <div className={`mini-result c4-victory ${c4.winner === 'draw' ? '' : `is-${c4.winner}`}`}>
             <p className="mini-result-eyebrow">Fin de la ronda</p>
             <h2 className="mini-result-title">
-              {c4.winner === 'draw' ? 'Empate' : `Gana ${winnerName}`}
+              {c4.winner === 'draw' ? 'Empate' : iWon ? '¡Ganaste!' : `Gana ${winnerName}`}
             </h2>
             <p className="mini-result-note">
-              {c4.winner === 'draw' ? 'Tablero lleno. ¿Otra?' : 'Cuatro en línea. Rematch cuando quieran.'}
+              {c4.winner === 'draw'
+                ? 'Tablero lleno. ¿Otra?'
+                : iWon
+                  ? 'Cuatro en línea. Bien jugado.'
+                  : `${winnerName} alineó cuatro. ¿Revancha?`}
             </p>
           </div>
         )}
 
-        <div className={`c4-board ${c4?.winner ? 'is-over' : ''}`} role="grid" aria-label="Conecta 4">
+        <div
+          className={`c4-board ${c4?.winner && showResult ? 'is-over' : ''} ${
+            c4?.winner && c4.winner !== 'draw' ? 'has-win-line' : ''
+          }`}
+          role="grid"
+          aria-label="Conecta 4"
+        >
           {Array.from({ length: COLS }, (_, col) => {
-            // Columna llena si la celda superior (fila 0) está ocupada
             const topTaken = Boolean(c4?.board[col])
             return (
               <button
                 key={col}
                 type="button"
                 className="c4-col"
-                disabled={!myTurn || topTaken || Boolean(c4?.winner)}
+                disabled={!myTurn || topTaken || Boolean(c4?.winner) || animating}
                 aria-label={`Columna ${col + 1}`}
                 onClick={() => socket.emit('c4Move', { col })}
               >
                 {Array.from({ length: ROWS }, (_, row) => {
-                  const cell = c4?.board[row * COLS + col] ?? ''
+                  const index = row * COLS + col
+                  const cell = c4?.board[index] ?? ''
+                  const isDrop = dropAnim?.index === index
+                  const isWin = winSet.has(index)
                   return (
                     <span
                       key={row}
-                      className={`c4-slot ${cell ? `disc-${cell}` : ''}`}
+                      className={`c4-slot ${cell ? `disc-${cell}` : ''} ${
+                        isDrop ? 'is-dropping' : ''
+                      } ${isWin ? 'is-win' : ''}`}
+                      style={
+                        isDrop
+                          ? ({ ['--drop-rows' as string]: dropAnim.rows } as CSSProperties)
+                          : undefined
+                      }
                       aria-hidden
                     />
                   )
@@ -146,7 +207,7 @@ export function Connect4App({
           })}
         </div>
 
-        {c4?.winner && (
+        {showResult && c4?.winner && (
           <button type="button" className="primary" onClick={() => socket.emit('c4Rematch')}>
             Otra ronda
           </button>

@@ -20,6 +20,10 @@ export type C4State = {
   marks: Record<string, 'R' | 'Y'>
   winner: 'R' | 'Y' | 'draw' | null
   scores: Record<string, number>
+  /** Última ficha colocada (para animar caída) */
+  lastMove: { index: number; mark: 'R' | 'Y' } | null
+  /** Índices de la línea ganadora (vacío si empate / sin ganador) */
+  winningCells: number[]
 }
 
 export type BnShipDef = {
@@ -94,6 +98,8 @@ export type WyrHistoryEntry = {
 export type WyrState = {
   questionIndex: number
   question: WyrQuestion
+  /** Orden aleatorio de índices del banco (por sesión) */
+  questionOrder: number[]
   votes: Record<string, 'a' | 'b' | null>
   revealed: boolean
   total: number
@@ -143,6 +149,8 @@ export type MiniClientToServer = {
     horizontal: boolean
   }) => void
   bnUnplace: (payload: { shipId: string }) => void
+  /** Coloca toda la flota al azar (fase placing) */
+  bnAutoPlace: () => void
   bnReady: () => void
   bnFire: (payload: { row: number; col: number }) => void
   bnRematch: () => void

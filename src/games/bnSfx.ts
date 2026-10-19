@@ -9,9 +9,9 @@ const SRC: Record<BnSfxKind, string> = {
 }
 
 const VOL: Record<BnSfxKind, number> = {
-  miss: 0.55,
-  hit: 0.6,
-  sunk: 0.72,
+  miss: 0.45,
+  hit: 0.42,
+  sunk: 0.32,
 }
 
 const cache = new Map<BnSfxKind, HTMLAudioElement>()

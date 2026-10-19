@@ -278,17 +278,32 @@ export function WyrApp({
               </div>
             </>
           ) : (
-            <div className="wyr-reveal">
+            <div
+              className={`wyr-reveal ${
+                room.players.length === 2 &&
+                wyr.votes[room.players[0].id] === wyr.votes[room.players[1].id]
+                  ? 'is-match'
+                  : 'is-diff'
+              }`}
+            >
               <div className="mini-result">
-                <p className="mini-result-eyebrow">Pregunta {(wyr.questionIndex ?? 0) + 1}</p>
+                <p className="mini-result-eyebrow">
+                  Pregunta {(wyr.questionIndex ?? 0) + 1} / {wyr.total}
+                </p>
                 <h2 className="mini-result-title">
                   {room.players.length === 2 &&
                   wyr.votes[room.players[0].id] === wyr.votes[room.players[1].id]
                     ? streak > 1
-                      ? `¡Coincidieron! · Racha ${streak}`
+                      ? `¡Coincidieron! · Racha ×${streak}`
                       : '¡Coincidieron!'
                     : 'Opiniones distintas'}
                 </h2>
+                <p className="mini-result-note">
+                  {room.players.length === 2 &&
+                  wyr.votes[room.players[0].id] === wyr.votes[room.players[1].id]
+                    ? 'Misma vibra en esta.'
+                    : 'Buen tema para charlar un rato.'}
+                </p>
               </div>
               <ul className="wyr-reveal-list">
                 {room.players.map((p) => (

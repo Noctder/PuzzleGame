@@ -234,6 +234,14 @@ export function BattleshipApp({
                     <span className="bn-orient-badge" aria-live="polite">
                       {horizontal ? 'Horizontal' : 'Vertical'}
                     </span>
+                    <button
+                      type="button"
+                      className="ghost bn-auto-place"
+                      onClick={() => socket.emit('bnAutoPlace')}
+                      title="Coloca todos los barcos al azar (válidos en el tablero)"
+                    >
+                      Al azar
+                    </button>
                     {selectedShipId && bn.myShips.find((s) => s.id === selectedShipId)?.cells && (
                       <button
                         type="button"

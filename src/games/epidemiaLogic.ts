@@ -121,16 +121,16 @@ export function epiCardSubtitle(card: EpiCard): string {
 }
 
 export function epiOrganCardImage(color: EpiColor): string {
-  return `/epidemia/cards/organ-${color}.png?v=2`
+  return `/epidemia/cards/organ-${color}.jpg?v=4`
 }
 
 /** Reverso oficial de las cartas (mazo, mano rival y esperas), 600×720 como las demás. */
-export const EPI_CARD_BACK_IMAGE = '/epidemia/card-back.png?v=1'
+export const EPI_CARD_BACK_IMAGE = '/epidemia/card-back.jpg?v=2'
 
 export function epiUserCardImage(card: EpiCard): string | null {
-  if (card.kind === 'virus' && card.color === 'wild') return '/epidemia/specials/superbrote.png?v=3'
-  if (card.kind === 'medicine' && card.color === 'wild') return '/epidemia/specials/supercura.png?v=3'
-  if (card.kind === 'organ' && card.color === 'wild') return '/epidemia/specials/superorgano.png?v=3'
+  if (card.kind === 'virus' && card.color === 'wild') return '/epidemia/specials/superbrote.jpg?v=4'
+  if (card.kind === 'medicine' && card.color === 'wild') return '/epidemia/specials/supercura.jpg?v=4'
+  if (card.kind === 'organ' && card.color === 'wild') return '/epidemia/specials/superorgano.jpg?v=4'
   if (card.kind === 'treatment' && card.treatment) {
     const file = {
       steal: 'ladron',
@@ -139,11 +139,11 @@ export function epiUserCardImage(card: EpiCard): string | null {
       negligence: 'negligencia',
       donation: 'donacion',
     }[card.treatment]
-    return `/epidemia/specials/${file}.png?v=3`
+    return `/epidemia/specials/${file}.jpg?v=4`
   }
   if (!card.color || card.color === 'wild') return null
   if (card.kind !== 'organ' && card.kind !== 'virus' && card.kind !== 'medicine') return null
-  return `/epidemia/cards/${card.kind}-${card.color}.png?v=2`
+  return `/epidemia/cards/${card.kind}-${card.color}.jpg?v=4`
 }
 
 export type EpiSpriteCell = { col: number; row: number }

@@ -980,11 +980,7 @@ io.on('connection', (socket) => {
   socket.on('epiDiscard', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
-    const cardIds: string[] = Array.isArray(payload?.cardIds)
-      ? payload.cardIds
-      : payload?.cardId
-        ? [payload.cardId]
-        : []
+    const cardIds: string[] = Array.isArray(payload?.cardIds) ? payload.cardIds : []
     if (!room?.epiFull || !room.started || cardIds.length === 0) return
     if (!applyEpiDiscard(room.epiFull, currentPlayerId, cardIds)) return
     emitMiniRoom(room)

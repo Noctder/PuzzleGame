@@ -1,8 +1,9 @@
 import type { PlayerInfo } from '../types'
 
-export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno'
+export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia'
 
 export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
+export type { EpiPublicState, EpiCard, EpiColor } from './epidemiaLogic'
 
 export type MiniLobbySnapshot = {
   roomId: string
@@ -102,6 +103,8 @@ export type WyrState = {
   questionOrder: number[]
   votes: Record<string, 'a' | 'b' | null>
   revealed: boolean
+  /** Marca del servidor cuando ambos votaron (para no saltar la revelación) */
+  revealedAt: number | null
   total: number
   matches: number
   answered: number
@@ -118,6 +121,8 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
   wyr?: WyrState
   /** Vista filtrada de ¡Uno! */
   uno?: import('./unoLogic').UnoPublicState
+  /** Vista filtrada de ¡Epidemia! */
+  epi?: import('./epidemiaLogic').EpiPublicState
 }
 
 export type MiniClientToServer = {
@@ -165,6 +170,14 @@ export type MiniClientToServer = {
   unoDraw: () => void
   unoRematch: () => void
   unoSetRules: (payload: Partial<import('./unoLogic').UnoHouseRules>) => void
+  epiPlay: (payload: {
+    cardId: string
+    targetPlayerId?: string
+    targetIndex?: number
+    sourceIndex?: number
+  }) => void
+  epiDiscard: (payload: { cardIds: string[] }) => void
+  epiRematch: () => void
 }
 
 export type MiniServerToClient = {

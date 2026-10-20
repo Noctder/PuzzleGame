@@ -16,6 +16,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   battleship: 'battleship',
   wyr: 'wyr',
   uno: 'uno',
+  epidemia: 'epidemia',
 }
 
 export function MainMenu({ socket, connected, onSelect, onQuickJoin }: Props) {

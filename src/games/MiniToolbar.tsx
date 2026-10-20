@@ -13,6 +13,7 @@ type Props = {
   rightExtra?: ReactNode
   onMenu: () => void
   playerLabel?: (player: PlayerInfo) => string
+  className?: string
 }
 
 export function MiniToolbar({
@@ -24,9 +25,10 @@ export function MiniToolbar({
   rightExtra,
   onMenu,
   playerLabel,
+  className = '',
 }: Props) {
   return (
-    <div className="toolbar">
+    <div className={`toolbar ${className}`.trim()}>
       <div className="toolbar-left">
         <button
           type="button"

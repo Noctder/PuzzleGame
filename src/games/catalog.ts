@@ -1,4 +1,4 @@
-export type GameId = 'puzzle' | 'connect4' | 'battleship' | 'wyr' | 'uno'
+export type GameId = 'puzzle' | 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia'
 
 export type GameInfo = {
   id: GameId
@@ -50,5 +50,13 @@ export const GAMES: GameInfo[] = [
     tag: 'Clásico · versus',
     ready: true,
     accent: 'accent-uno',
+  },
+  {
+    id: 'epidemia',
+    title: '¡Epidemia!',
+    blurb: 'Completa tu cuerpo con órganos sanos mientras infectas el cuerpo rival.',
+    tag: 'Cartas · versus',
+    ready: true,
+    accent: 'accent-epidemia',
   },
 ]

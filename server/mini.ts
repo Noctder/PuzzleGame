@@ -14,14 +14,18 @@ import type {
 import { WYR_QUESTIONS } from '../src/games/wyrQuestions'
 
 import type { UnoState } from '../src/games/unoLogic'
+import type { EpiState } from '../src/games/epidemiaLogic'
 import { emptyUno, publicUno } from './uno'
+import { emptyEpidemia, publicEpidemia } from './epidemia'
 
-export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno'> & {
+export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi'> & {
   sockets: Map<string, string>
   /** Estado completo de batalla naval (con flotas ocultas) */
   bnFull?: BnState
   /** Estado completo de ¡Uno! (manos ocultas) */
   unoFull?: UnoState
+  /** Estado completo de ¡Epidemia! (manos ocultas) */
+  epiFull?: EpiState
 }
 
 export const C4_COLS = 7
@@ -103,6 +107,7 @@ export function emptyWyr(players: PlayerInfo[]): WyrState {
     questionOrder,
     votes,
     revealed: false,
+    revealedAt: null,
     total: WYR_QUESTIONS.length,
     matches: 0,
     answered: 0,
@@ -115,15 +120,18 @@ export function emptyWyr(players: PlayerInfo[]): WyrState {
 
 export function initKindState(kind: MiniKind, players: PlayerInfo[]) {
   if (kind === 'connect4') {
-    return { c4: emptyConnect4(players), bnFull: undefined, unoFull: undefined, wyr: undefined }
+    return { c4: emptyConnect4(players), bnFull: undefined, unoFull: undefined, epiFull: undefined, wyr: undefined }
   }
   if (kind === 'battleship') {
-    return { bnFull: emptyBattleship(players), c4: undefined, unoFull: undefined, wyr: undefined }
+    return { bnFull: emptyBattleship(players), c4: undefined, unoFull: undefined, epiFull: undefined, wyr: undefined }
   }
   if (kind === 'uno') {
-    return { unoFull: emptyUno(players), c4: undefined, bnFull: undefined, wyr: undefined }
+    return { unoFull: emptyUno(players), c4: undefined, bnFull: undefined, epiFull: undefined, wyr: undefined }
   }
-  return { wyr: emptyWyr(players), bnFull: undefined, c4: undefined, unoFull: undefined }
+  if (kind === 'epidemia') {
+    return { epiFull: emptyEpidemia(players), c4: undefined, bnFull: undefined, unoFull: undefined, wyr: undefined }
+  }
+  return { wyr: emptyWyr(players), bnFull: undefined, c4: undefined, unoFull: undefined, epiFull: undefined }
 }
 
 export function dropConnect4(
@@ -399,23 +407,40 @@ export function publicBattleship(room: MiniRoom, viewerId: string): MiniRoomSnap
   return { ...rest, bn }
 }
 
+export function publicWyr(state: WyrState, viewerId?: string): WyrState {
+  if (state.revealed || !viewerId) return state
+  const votes: WyrState['votes'] = {}
+  for (const [playerId, vote] of Object.entries(state.votes)) {
+    votes[playerId] = playerId === viewerId ? vote : null
+  }
+  return { ...state, votes }
+}
+
 export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot {
   if (room.kind === 'battleship' && viewerId) {
     return publicBattleship(room, viewerId)
   }
   if (room.kind === 'uno' && viewerId && room.unoFull) {
-    const { sockets: _s, bnFull: _b, unoFull, ...rest } = room
+    const { sockets: _s, bnFull: _b, unoFull, epiFull: _e, ...rest } = room
     return { ...rest, uno: publicUno(unoFull, viewerId) }
   }
-  const { sockets: _s, bnFull: _b, unoFull: _u, ...rest } = room
+  if (room.kind === 'epidemia' && viewerId && room.epiFull) {
+    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull, ...rest } = room
+    return { ...rest, epi: publicEpidemia(epiFull, viewerId) }
+  }
+  const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ...rest } = room
+  if (room.kind === 'wyr' && room.wyr) {
+    return { ...rest, wyr: publicWyr(room.wyr, viewerId) }
+  }
   return rest
 }
 
 export function revealWyr(state: WyrState, players: PlayerInfo[]): WyrState {
   const ids = players.map((p) => p.id)
+  if (ids.length !== 2) return { ...state, revealed: false, revealedAt: null }
   const v0 = state.votes[ids[0]]
   const v1 = state.votes[ids[1]]
-  if (!v0 || !v1 || state.revealed) return { ...state, revealed: true }
+  if (!v0 || !v1 || state.revealed) return state
 
   const matched = v0 === v1
   const streak = matched ? state.streak + 1 : 0
@@ -431,6 +456,7 @@ export function revealWyr(state: WyrState, players: PlayerInfo[]): WyrState {
   return {
     ...state,
     revealed: true,
+    revealedAt: Date.now(),
     matches,
     answered,
     streak,
@@ -449,28 +475,43 @@ export function revealWyr(state: WyrState, players: PlayerInfo[]): WyrState {
   }
 }
 
+function isValidWyrOrder(order: unknown): order is number[] {
+  if (!Array.isArray(order) || order.length !== WYR_QUESTIONS.length) return false
+  const seen = new Set<number>()
+  for (const value of order) {
+    if (!Number.isInteger(value) || value < 0 || value >= WYR_QUESTIONS.length) return false
+    if (seen.has(value)) return false
+    seen.add(value)
+  }
+  return true
+}
+
 export function nextWyr(state: WyrState, players: PlayerInfo[]): WyrState {
   if (state.phase === 'finished' || !state.revealed) return state
+  // Estados viejos sin marca: normalizar primero, sin avanzar todavía.
+  if (!state.revealedAt) return { ...state, revealedAt: Date.now() }
+  // Dar tiempo a que ambos dispositivos terminen el conteo/volteo.
+  if (Date.now() - state.revealedAt < 3200) return state
 
   if (state.questionIndex >= state.total - 1) {
     return { ...state, phase: 'finished' }
   }
 
   const nextIndex = state.questionIndex + 1
-  const order =
-    state.questionOrder?.length === WYR_QUESTIONS.length
-      ? state.questionOrder
-      : shuffleWyrOrder()
+  const order = isValidWyrOrder(state.questionOrder) ? state.questionOrder : shuffleWyrOrder()
   const qIndex = order[nextIndex] ?? nextIndex
+  const question = WYR_QUESTIONS[qIndex]
+  if (!question) return state
   const votes: Record<string, 'a' | 'b' | null> = {}
   for (const p of players) votes[p.id] = null
   return {
     ...state,
     questionIndex: nextIndex,
     questionOrder: order,
-    question: WYR_QUESTIONS[qIndex]!,
+    question,
     votes,
     revealed: false,
+    revealedAt: null,
     total: WYR_QUESTIONS.length,
   }
 }

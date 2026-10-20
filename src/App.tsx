@@ -4,6 +4,7 @@ import type { GameId } from './games/catalog'
 import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
 import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
+import { EpidemiaApp } from './games/EpidemiaApp'
 import { PuzzleApp } from './games/PuzzleApp'
 import { UnoApp } from './games/UnoApp'
 import { WyrApp } from './games/WyrApp'
@@ -15,6 +16,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   battleship: 'battleship',
   wyr: 'wyr',
   uno: 'uno',
+  epidemia: 'epidemia',
 }
 
 export default function App() {
@@ -114,6 +116,15 @@ export default function App() {
           onBack={backToMenu}
           initialRoom={bootFor('uno')?.room}
           initialPlayerName={bootFor('uno')?.playerName}
+        />
+      )}
+      {game === 'epidemia' && (
+        <EpidemiaApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('epidemia')?.room}
+          initialPlayerName={bootFor('epidemia')?.playerName}
         />
       )}
     </div>

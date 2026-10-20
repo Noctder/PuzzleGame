@@ -32,6 +32,7 @@ import {
   type MiniRoom,
 } from './mini'
 import { applyUnoDraw, applyUnoPlay, applyUnoRules, rematchUno } from './uno'
+import { applyEpiDiscard, applyEpiPlay, rematchEpidemia } from './epidemia'
 import type { UnoColor, UnoHouseRules } from '../src/games/unoLogic'
 import { DEFAULT_UNO_RULES } from '../src/games/unoLogic'
 
@@ -493,7 +494,7 @@ function leaveOtherMiniRooms(playerId: string, keepRoomId?: string) {
 }
 
 function emitMiniRoom(room: MiniRoom) {
-  if (room.kind === 'battleship' || room.kind === 'uno') {
+  if (room.kind === 'battleship' || room.kind === 'uno' || room.kind === 'wyr' || room.kind === 'epidemia') {
     for (const [socketId, playerId] of room.sockets) {
       io.to(socketId).emit('miniRoomUpdated', publicMini(room, playerId))
     }
@@ -605,7 +606,7 @@ io.on('connection', (socket) => {
   socket.on('createMiniRoom', (payload, ack) => {
     try {
       const kind = payload.kind as MiniKind
-      if (!['connect4', 'battleship', 'wyr', 'uno'].includes(kind)) {
+      if (!['connect4', 'battleship', 'wyr', 'uno', 'epidemia'].includes(kind)) {
         ack({ ok: false, error: 'Juego no válido.' })
         return
       }
@@ -895,9 +896,13 @@ io.on('connection', (socket) => {
 
   socket.on('wyrVote', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
+    const choice = payload?.choice
+    if (choice !== 'a' && choice !== 'b') return
     const room = miniRooms.get(currentRoomId)
     if (!room?.wyr || !room.started || room.wyr.revealed || room.wyr.phase !== 'playing') return
-    room.wyr.votes[currentPlayerId] = payload.choice
+    // La elección queda bloqueada: no se puede cambiar mientras espera.
+    if (room.wyr.votes[currentPlayerId]) return
+    room.wyr.votes[currentPlayerId] = choice
     const ids = room.players.map((p) => p.id)
     if (ids.length === 2 && room.wyr.votes[ids[0]] && room.wyr.votes[ids[1]]) {
       room.wyr = revealWyr(room.wyr, room.players)
@@ -916,7 +921,7 @@ io.on('connection', (socket) => {
   socket.on('wyrRestart', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
-    if (!room?.wyr) return
+    if (!room?.wyr || room.wyr.phase !== 'finished') return
     room.wyr = emptyWyr(room.players)
     emitMiniRoom(room)
   })
@@ -949,6 +954,47 @@ io.on('connection', (socket) => {
     const room = miniRooms.get(currentRoomId)
     if (!room?.unoFull) return
     room.unoFull = rematchUno(room.unoFull, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('epiPlay', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.epiFull || !room.started) return
+    if (!payload?.cardId) return
+    if (
+      !applyEpiPlay(
+        room.epiFull,
+        currentPlayerId,
+        payload.cardId,
+        payload.targetPlayerId,
+        payload.targetIndex,
+        payload.sourceIndex,
+      )
+    ) {
+      return
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('epiDiscard', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    const cardIds: string[] = Array.isArray(payload?.cardIds)
+      ? payload.cardIds
+      : payload?.cardId
+        ? [payload.cardId]
+        : []
+    if (!room?.epiFull || !room.started || cardIds.length === 0) return
+    if (!applyEpiDiscard(room.epiFull, currentPlayerId, cardIds)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('epiRematch', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room?.epiFull) return
+    room.epiFull = rematchEpidemia(room.epiFull, room.players)
     emitMiniRoom(room)
   })
 

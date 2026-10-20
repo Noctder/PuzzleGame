@@ -20,6 +20,17 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
 }
 
 export default function App() {
+  // Si un deploy nuevo eliminó archivos viejos y el navegador intenta cargarlos,
+  // se recarga solo una vez para tomar la versión nueva en vez de fallar.
+  useEffect(() => {
+    const onPreloadError = (event: Event) => {
+      event.preventDefault()
+      window.location.reload()
+    }
+    window.addEventListener('vite:preloadError', onPreloadError)
+    return () => window.removeEventListener('vite:preloadError', onPreloadError)
+  }, [])
+
   const socket = useMemo<AppSocket>(() => createSocket(), [])
   const [connected, setConnected] = useState(false)
   const [game, setGame] = useState<GameId | null>(null)

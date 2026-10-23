@@ -26,13 +26,17 @@ function deal(players: PlayerInfo[], scores: Record<string, number>): EpiState {
     hands[p.id] = deck.splice(0, 5)
     bodies[p.id] = emptyEpiBody()
   }
+  const first =
+    players.length > 0
+      ? players[Math.floor(Math.random() * players.length)]!.id
+      : null
   return {
     phase: players.length === 2 ? 'playing' : 'playing',
     hands,
     bodies,
     drawPile: deck,
     discardPile: [],
-    turnPlayerId: players[0]?.id ?? null,
+    turnPlayerId: first,
     winnerId: null,
     scores: { ...scores },
     lastAction: players.length === 2 ? 'Completa tu cuerpo antes que tu rival.' : null,
@@ -212,10 +216,8 @@ export function applyEpiPlay(
       if (targetPlayerId !== oppId || !validIndex(targetIndex) || !validIndex(sourceIndex)) return false
       const mine = myBody[sourceIndex] ?? null
       const theirs = oppBody[targetIndex] ?? null
-      if (!mine || !theirs) return false
-      const myDup = myBody.some((s, i) => i !== sourceIndex && s?.color === theirs.color)
-      const oppDup = oppBody.some((s, i) => i !== targetIndex && s?.color === mine.color)
-      if (myDup || oppDup) return false
+      // Solo se puede trasplantar el mismo órgano (mismo color)
+      if (!mine || !theirs || mine.color !== theirs.color) return false
     } else {
       return false
     }

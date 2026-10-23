@@ -37,6 +37,7 @@ export function BattleshipApp({
   )
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null)
   const [horizontal, setHorizontal] = useState(true)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const lastSfxKey = useRef<string | null>(null)
 
   useEffect(() => {
@@ -189,7 +190,74 @@ export function BattleshipApp({
         onMenu={onBack}
         center={status}
         playerLabel={(p) => `${p.name} (${bn?.scores[p.id] ?? 0})`}
+        rightExtra={
+          <button
+            type="button"
+            className="ghost mini-rules-btn"
+            onClick={() => setRulesOpen(true)}
+          >
+            Reglas
+          </button>
+        }
       />
+
+      {rulesOpen && (
+        <div
+          className="epi-rules bn-rules"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bn-rules-title"
+        >
+          <button
+            type="button"
+            className="epi-rules-backdrop"
+            aria-label="Cerrar"
+            onClick={() => setRulesOpen(false)}
+          />
+          <div className="epi-rules-panel bn-rules-panel">
+            <div className="epi-rules-top">
+              <h2 id="bn-rules-title">Cómo jugar Batalla naval</h2>
+              <button
+                type="button"
+                className="epi-rules-close"
+                aria-label="Cerrar"
+                onClick={() => setRulesOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="epi-rules-scroll">
+              <ol>
+                <li>
+                  Cada quien coloca su flota en un mapa de <strong>8×8</strong>: un barco de 4,
+                  dos de 3 y uno de 2.
+                </li>
+                <li>
+                  Elige un barco y toca el mapa para colocarlo. Con <strong>doble clic</strong> lo
+                  giras (horizontal / vertical). También puedes usar <strong>Al azar</strong> o{' '}
+                  <strong>Quitar</strong>.
+                </li>
+                <li>
+                  Cuando ambos pulsan <strong>Listo</strong> empieza el combate. Quién dispara
+                  primero se elige <strong>al azar</strong>.
+                </li>
+                <li>
+                  En tu turno tocas <strong>una casilla</strong> del mapa rival. No puedes repetir
+                  una casilla ya disparada.
+                </li>
+                <li>
+                  <strong>Agua</strong> = fallaste. <strong>Tocado</strong> = le diste a un barco.{' '}
+                  <strong>Hundido</strong> = ese barco ya no queda en pie.
+                </li>
+                <li>
+                  Gana quien hunda <strong>toda</strong> la flota rival. Pueden jugar otra ronda
+                  y el marcador se guarda.
+                </li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div
         className={`bn-wrap ${bn?.phase === 'placing' ? 'is-placing' : 'is-battle'} ${

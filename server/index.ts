@@ -747,6 +747,25 @@ io.on('connection', (socket) => {
     }
   })
 
+  socket.on('findMyMiniRoom', (payload, ack) => {
+    try {
+      const playerId = (payload?.playerId || '').trim().slice(0, 64)
+      if (!playerId) {
+        ack({ ok: true, room: null })
+        return
+      }
+      const kind = payload?.kind as MiniKind | undefined
+      const room = findMiniRoomByPlayer(playerId, kind)
+      if (!room) {
+        ack({ ok: true, room: null })
+        return
+      }
+      ack({ ok: true, room: publicMini(room, playerId) })
+    } catch {
+      ack({ ok: false, error: 'No se pudo buscar la sala.' })
+    }
+  })
+
   socket.on('resumeMiniRoom', (payload, ack) => {
     try {
       const roomId = payload.roomId.trim().toUpperCase()
@@ -814,6 +833,8 @@ io.on('connection', (socket) => {
     const scores = { ...room.c4.scores }
     const marks = { ...room.c4.marks }
     room.c4 = { ...emptyConnect4(room.players), scores, marks }
+    // Conserva colores, pero el primer turno vuelve a ser al azar
+    room.c4.turn = Math.random() < 0.5 ? 'R' : 'Y'
     emitMiniRoom(room)
   })
 
@@ -870,7 +891,8 @@ io.on('connection', (socket) => {
     const ids = room.players.map((p) => p.id)
     if (ids.length === 2 && ids.every((id) => room.bnFull!.boards[id]?.ready)) {
       room.bnFull.phase = 'battle'
-      room.bnFull.turnPlayerId = ids[0]
+      // Al azar quién dispara primero
+      room.bnFull.turnPlayerId = ids[Math.floor(Math.random() * ids.length)]!
       room.bnFull.lastShot = null
     }
     emitMiniRoom(room)

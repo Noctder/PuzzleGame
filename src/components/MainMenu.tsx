@@ -1,14 +1,16 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { GAMES, type GameId } from '../games/catalog'
 import type { MiniKind, MiniRoomSnapshot } from '../games/minitypes'
-import { getStablePlayerId } from '../games/playerId'
+import { clearMiniSession, getStablePlayerId, saveMiniSession } from '../games/playerId'
 import type { AppSocket } from '../socket'
+import type { RoomSnapshot } from '../types'
 
 type Props = {
   socket: AppSocket
   connected: boolean
   onSelect: (id: GameId) => void
   onQuickJoin: (room: MiniRoomSnapshot, playerName: string) => void
+  onQuickJoinPuzzle: (room: RoomSnapshot, playerName: string) => void
 }
 
 const KIND_TO_GAME: Record<MiniKind, GameId> = {
@@ -19,18 +21,42 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   epidemia: 'epidemia',
 }
 
-export function MainMenu({ socket, connected, onSelect, onQuickJoin }: Props) {
+export function MainMenu({
+  socket,
+  connected,
+  onSelect,
+  onQuickJoin,
+  onQuickJoinPuzzle,
+}: Props) {
   const [howOpen, setHowOpen] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [roomCode, setRoomCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [activeRoom, setActiveRoom] = useState<MiniRoomSnapshot | null>(null)
 
   function persistName(name: string) {
     setPlayerName(name)
     localStorage.setItem('puzzle-name', name)
   }
+
+  useEffect(() => {
+    if (!connected) return
+    socket.emit('findMyMiniRoom', { playerId: getStablePlayerId() }, (result) => {
+      if (!result.ok || !result.room) {
+        setActiveRoom(null)
+        if (result.ok) clearMiniSession()
+        return
+      }
+      setActiveRoom(result.room)
+      saveMiniSession({
+        roomId: result.room.roomId,
+        kind: result.room.kind,
+        playerName: playerName.trim() || localStorage.getItem('puzzle-name') || '',
+      })
+    })
+  }, [socket, connected, joinOpen, playerName])
 
   function submitJoin() {
     const code = roomCode.trim().toUpperCase()
@@ -38,17 +64,63 @@ export function MainMenu({ socket, connected, onSelect, onQuickJoin }: Props) {
     if (!name || code.length < 4) return
     setBusy(true)
     setError(null)
+    // Primero minijuegos; si el código no existe ahí, prueba rompecabezas
     socket.emit(
       'quickJoinMiniRoom',
       { roomId: code, playerName: name, playerId: getStablePlayerId() },
       (result) => {
-        setBusy(false)
-        if (!result.ok) {
+        if (result.ok) {
+          if (!(result.room.kind in KIND_TO_GAME)) {
+            setBusy(false)
+            setError('Esa sala no se puede abrir desde aquí.')
+            return
+          }
+          setBusy(false)
+          setJoinOpen(false)
+          setRoomCode('')
+          onQuickJoin(result.room, name)
+          return
+        }
+        // Solo si el código no es de un minijuego, probar rompecabezas
+        const missing = /no existe/i.test(result.error)
+        if (!missing) {
+          setBusy(false)
           setError(result.error)
           return
         }
-        if (!(result.room.kind in KIND_TO_GAME)) {
-          setError('Esa sala no se puede abrir desde aquí.')
+        socket.emit('joinRoom', { roomId: code, playerName: name }, (puzzleResult) => {
+          setBusy(false)
+          if (!puzzleResult.ok) {
+            setError(puzzleResult.error)
+            return
+          }
+          setJoinOpen(false)
+          setRoomCode('')
+          onQuickJoinPuzzle(puzzleResult.room, name)
+        })
+      },
+    )
+  }
+
+  function returnToRoom() {
+    const name = playerName.trim()
+    if (!name || !activeRoom) return
+    setBusy(true)
+    setError(null)
+    socket.emit(
+      'resumeMiniRoom',
+      {
+        roomId: activeRoom.roomId,
+        playerId: getStablePlayerId(),
+        playerName: name,
+        kind: activeRoom.kind,
+      },
+      (result) => {
+        setBusy(false)
+        if (!result.ok) {
+          setError(result.error)
+          setActiveRoom(null)
+          clearMiniSession()
           return
         }
         setJoinOpen(false)
@@ -142,7 +214,8 @@ export function MainMenu({ socket, connected, onSelect, onQuickJoin }: Props) {
               </button>
             </div>
             <p className="hub-join-note">
-              Pon tu nombre y el código. Entrarás al juego correcto automáticamente.
+              Pon tu nombre y el código. Entrarás al juego correcto automáticamente
+              (incluye rompecabezas).
             </p>
             <label className="field">
               <span>Tu nombre</span>
@@ -174,6 +247,18 @@ export function MainMenu({ socket, connected, onSelect, onQuickJoin }: Props) {
             >
               {busy ? 'Entrando…' : 'Entrar'}
             </button>
+            {activeRoom && (
+              <button
+                type="button"
+                className="ghost hub-return-btn"
+                disabled={busy || !connected || !playerName.trim()}
+                onClick={returnToRoom}
+              >
+                {busy
+                  ? 'Regresando…'
+                  : `Regresar a la sala (${activeRoom.roomId})`}
+              </button>
+            )}
           </div>
         </div>
       )}

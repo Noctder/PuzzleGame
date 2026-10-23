@@ -19,9 +19,7 @@ type Props = {
 }
 
 export function Lobby({ socket, connected, onJoined, onBack }: Props) {
-  const [mode, setMode] = useState<'create' | 'join'>('create')
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
-  const [roomCode, setRoomCode] = useState('')
   const [selection, setSelection] = useState<SelectedPuzzleImage>(() => defaultPreloadedSelection())
   const [difficulty, setDifficulty] = useState<(typeof DIFFICULTIES)[number]['id']>('easy')
   const [busy, setBusy] = useState(false)
@@ -114,33 +112,6 @@ export function Lobby({ socket, connected, onJoined, onBack }: Props) {
     )
   }
 
-  async function joinRoom() {
-    setBusy(true)
-    setError(null)
-
-    const ok = await waitUntilConnected()
-    if (!ok) {
-      setBusy(false)
-      setError('No hay conexión con el servidor. ¿Está corriendo npm run dev?')
-      return
-    }
-
-    const timer = withAckTimeout(6000, () => {
-      setBusy(false)
-      setError('No hubo respuesta del servidor. Intenta de nuevo.')
-    })
-
-    socket.emit('joinRoom', { roomId: roomCode, playerName }, (result) => {
-      window.clearTimeout(timer)
-      setBusy(false)
-      if (!result.ok) {
-        setError(result.error)
-        return
-      }
-      onJoined(result.room, playerName.trim())
-    })
-  }
-
   return (
     <BrandShell
       onBack={onBack}
@@ -166,79 +137,42 @@ export function Lobby({ socket, connected, onJoined, onBack }: Props) {
               maxLength={20}
             />
           </label>
-
-          <div className="tabs">
-            <button
-              type="button"
-              className={mode === 'create' ? 'active' : ''}
-              onClick={() => setMode('create')}
-            >
-              Crear sala
-            </button>
-            <button
-              type="button"
-              className={mode === 'join' ? 'active' : ''}
-              onClick={() => setMode('join')}
-            >
-              Unirme
-            </button>
-          </div>
         </div>
 
-        {mode === 'create' ? (
-          <>
-            <ImagePicker value={selection} onChange={setSelection} />
+        <ImagePicker value={selection} onChange={setSelection} />
 
-            <div className="diff-row wrap">
-              {DIFFICULTIES.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className={difficulty === d.id ? 'active' : ''}
-                  onClick={() => setDifficulty(d.id)}
-                >
-                  {d.label}
-                  <small>{d.pieces} pzas</small>
-                </button>
-              ))}
-            </div>
+        <div className="diff-row wrap">
+          {DIFFICULTIES.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className={difficulty === d.id ? 'active' : ''}
+              onClick={() => setDifficulty(d.id)}
+            >
+              {d.label}
+              <small>{d.pieces} pzas</small>
+            </button>
+          ))}
+        </div>
 
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !connected || !playerName.trim()}
-              onClick={() => void createRoom()}
-            >
-              {!connected
-                ? 'Conectando…'
-                : busy
-                  ? selection.kind === 'custom'
-                    ? 'Subiendo foto…'
-                    : 'Creando…'
-                  : 'Crear y esperar pareja'}
-            </button>
-          </>
-        ) : (
-          <>
-            <label className="field">
-              <span>Código de sala</span>
-              <input
-                value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                placeholder="ABC12"
-                maxLength={5}
-              />
-            </label>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !connected || !playerName.trim() || roomCode.length < 4}
-              onClick={() => void joinRoom()}
-            >
-              {!connected ? 'Conectando…' : busy ? 'Entrando…' : 'Entrar a la sala'}
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !connected || !playerName.trim()}
+          onClick={() => void createRoom()}
+        >
+          {!connected
+            ? 'Conectando…'
+            : busy
+              ? selection.kind === 'custom'
+                ? 'Subiendo foto…'
+                : 'Creando…'
+              : 'Crear y esperar pareja'}
+        </button>
+
+        <p className="mini-lobby-join-hint">
+          ¿Te pasaron un código? Usa <strong>Unirme</strong> en el menú principal.
+        </p>
 
         {error && <p className="error">{error}</p>}
       </div>

@@ -16,7 +16,6 @@ import {
   type EpiSpriteCell,
   type EpiBody,
   type EpiCard,
-  type EpiColor,
   type EpiSlot,
 } from './epidemiaLogic'
 import { MiniLobby } from './MiniLobby'
@@ -81,34 +80,35 @@ export function EpiCardView({
   )
 }
 
-const EPI_ORGAN_PHRASE: Record<EpiColor, string> = {
-  red: 'el corazón',
-  blue: 'el cerebro',
-  green: 'los pulmones',
-  yellow: 'el hueso',
-}
-
 /** Catálogo completo para el modal «Cartas»: nombre y efecto de cada carta del juego. */
-const EPI_CARD_CATALOG: { group: string; cards: { card: EpiCard; effect: string }[] }[] = [
+const EPI_CARD_CATALOG: {
+  group: string
+  /** Si hay efecto común del grupo, se muestra una sola vez debajo de las cartas. */
+  sharedEffect?: string
+  cards: { card: EpiCard; effect?: string }[]
+}[] = [
   {
     group: 'Órganos',
+    sharedEffect:
+      'Se colocan en tu cuerpo. Ganas al tener los 4 órganos sanos; no puedes repetir color.',
     cards: EPI_COLORS.map((color) => ({
       card: { id: `catalog-organ-${color}`, kind: 'organ' as const, color },
-      effect: `Se coloca en tu cuerpo. Ganas al tener los 4 órganos sanos; no puedes repetir color.`,
     })),
   },
   {
     group: 'Dolencias',
+    sharedEffect:
+      'Infectan el órgano rival del mismo color. Si ya está infectado, lo destruyen; si tiene escudo, se lo rompen; si es inmune, no le hacen nada.',
     cards: EPI_COLORS.map((color) => ({
       card: { id: `catalog-virus-${color}`, kind: 'virus' as const, color },
-      effect: `Infecta ${EPI_ORGAN_PHRASE[color]} del rival. Si ya está infectado, lo destruye; si tiene escudo, se lo rompe; si es inmune, no le hace nada.`,
     })),
   },
   {
     group: 'Remedios',
+    sharedEffect:
+      'Curan el órgano de tu cuerpo del mismo color si está infectado. Si está sano, le dan un escudo; con dos escudos queda inmune.',
     cards: EPI_COLORS.map((color) => ({
       card: { id: `catalog-medicine-${color}`, kind: 'medicine' as const, color },
-      effect: `Cura ${EPI_ORGAN_PHRASE[color]} de tu cuerpo si está infectado. Si está sano, le da un escudo; con dos escudos queda inmune.`,
     })),
   },
   {
@@ -157,6 +157,7 @@ function BodyBoard({
   side,
   selectedCard,
   swapSource,
+  swapSourceColor,
   eventSeq,
   eventTargetId,
   eventIndex,
@@ -169,6 +170,7 @@ function BodyBoard({
   side: 'mine' | 'opponent'
   selectedCard: EpiCard | null
   swapSource: number | null
+  swapSourceColor: string | null
   eventSeq: number
   eventTargetId: string | null
   eventIndex: number | null
@@ -187,7 +189,12 @@ function BodyBoard({
           let valid = false
           if (selectedCard) {
             if (selectedCard.kind === 'treatment' && selectedCard.treatment === 'swap') {
-              valid = side === 'mine' ? Boolean(slot) : swapSource !== null && Boolean(slot)
+              if (side === 'mine') {
+                valid = Boolean(slot)
+              } else if (slot && swapSourceColor) {
+                // Solo resalta el mismo órgano (mismo color) del rival
+                valid = slot.color === swapSourceColor
+              }
             } else if (side === 'mine') {
               valid = epiCanHitSlot(selectedCard, slot, 'mine')
             } else {
@@ -330,7 +337,10 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         : `Descartarás ${discardIds.length} ${discardIds.length === 1 ? 'carta' : 'cartas'}. Pulsa «Terminar turno» para robar hasta tener 5.`
   }
   else if (selected?.kind === 'treatment' && selected.treatment === 'swap') {
-    hint = swapSource === null ? 'Toca uno de tus órganos para ofrecerlo en el trasplante.' : 'Ahora toca el órgano rival que quieres recibir.'
+    hint =
+      swapSource === null
+        ? 'Toca uno de tus órganos para ofrecerlo en el trasplante.'
+        : 'Ahora toca el mismo órgano del rival (mismo color).'
   } else if (selected) {
     const needs = epiNeedsSlot(selected)
     if (needs === 'mine') hint = 'Ahora toca uno de tus órganos resaltados.'
@@ -395,8 +405,12 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         if (epi.myBody[index]) setSwapSource(index)
         return
       }
-      if (swapSource !== null && opponent && epi.opponentBody[index]) {
-        play(selected, opponent.id, index, swapSource)
+      if (swapSource !== null && opponent) {
+        const mine = epi.myBody[swapSource]
+        const theirs = epi.opponentBody[index]
+        if (mine && theirs && mine.color === theirs.color) {
+          play(selected, opponent.id, index, swapSource)
+        }
       }
       return
     }
@@ -441,6 +455,9 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             side="opponent"
             selectedCard={selected}
             swapSource={swapSource}
+            swapSourceColor={
+              swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null
+            }
             eventSeq={eventSeq}
             eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
             eventIndex={epi.lastEvent?.targetIndex ?? null}
@@ -496,6 +513,9 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             side="mine"
             selectedCard={selected}
             swapSource={swapSource}
+            swapSourceColor={
+              swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null
+            }
             eventSeq={eventSeq}
             eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
             eventIndex={epi.lastEvent?.targetIndex ?? null}
@@ -580,27 +600,37 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
           <div className="epi-rules-panel epi-instructions-panel">
             <div className="epi-rules-top">
               <h2 id="epi-cards-title">Cartas del juego</h2>
-              <button type="button" className="ghost" onClick={() => setCardsOpen(false)}>Cerrar</button>
+              <button
+                type="button"
+                className="epi-rules-close"
+                aria-label="Cerrar"
+                onClick={() => setCardsOpen(false)}
+              >
+                ×
+              </button>
             </div>
-            <p className="epi-instructions-goal">
-              Estas son todas las cartas de <strong>¡Epidemia!</strong> y lo que hace cada una.
-            </p>
-            {EPI_CARD_CATALOG.map(({ group, cards }) => (
-              <section key={group} className="epi-catalog-group">
-                <h3>{group}</h3>
-                <div className="epi-example-grid">
-                  {cards.map(({ card, effect }) => (
-                    <figure key={card.id} className="epi-example">
-                      <div className="epi-example-card">
-                        <EpiCardView card={card} />
-                      </div>
-                      <strong className="epi-catalog-name">{epiCardTitle(card)}</strong>
-                      <figcaption>{effect}</figcaption>
-                    </figure>
-                  ))}
-                </div>
-              </section>
-            ))}
+            <div className="epi-rules-scroll">
+              <p className="epi-instructions-goal">
+                Estas son todas las cartas de <strong>¡Epidemia!</strong> y lo que hace cada una.
+              </p>
+              {EPI_CARD_CATALOG.map(({ group, cards, sharedEffect }) => (
+                <section key={group} className="epi-catalog-group">
+                  <h3>{group}</h3>
+                  <div className="epi-example-grid">
+                    {cards.map(({ card, effect }) => (
+                      <figure key={card.id} className="epi-example">
+                        <div className="epi-example-card">
+                          <EpiCardView card={card} />
+                        </div>
+                        <strong className="epi-catalog-name">{epiCardTitle(card)}</strong>
+                        {effect && <figcaption>{effect}</figcaption>}
+                      </figure>
+                    ))}
+                  </div>
+                  {sharedEffect && <p className="epi-catalog-shared">{sharedEffect}</p>}
+                </section>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -611,18 +641,24 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
           <div className="epi-rules-panel">
             <div className="epi-rules-top">
               <h2 id="epi-rules-title">Cómo jugar ¡Epidemia!</h2>
-              <button type="button" className="ghost" onClick={() => setRulesOpen(false)}>Cerrar</button>
+              <button
+                type="button"
+                className="epi-rules-close"
+                aria-label="Cerrar"
+                onClick={() => setRulesOpen(false)}
+              >
+                ×
+              </button>
             </div>
-            <ol>
-              <li>En tu turno juegas <strong>una carta</strong>, o descartas todas las que quieras y robas hasta tener <strong>5</strong>.</li>
-              <li>Completa tu cuerpo con <strong>Corazón, Cerebro, Pulmones y Hueso</strong>, todos sanos.</li>
-              <li>Los <strong>virus</strong> infectan órganos rivales; un segundo virus sobre el mismo órgano lo destruye.</li>
-              <li>Las <strong>medicinas</strong> curan; si el órgano ya está sano, le dan escudo. Dos escudos = inmune.</li>
-              <li>Si un órgano protegido recibe un virus, pierde un escudo antes de infectarse.</li>
-              <li><strong>Superbrote</strong> hiere cualquier órgano y <strong>Supercura</strong> cura cualquiera.</li>
-              <li><strong>Superórgano</strong> sustituye el órgano que te falte.</li>
-              <li>Los tratamientos permiten robar un órgano, trasplantar uno por otro, descartar la mano rival y dejarle solo 3 cartas, pasar al rival solo las heridas que pueda recibir o intercambiar tu cuerpo completo con el suyo.</li>
-            </ol>
+            <div className="epi-rules-scroll">
+              <ol>
+                <li>En tu turno juegas <strong>una carta</strong>, o descartas todas las que quieras y robas hasta tener <strong>5</strong> (solo puedes realizar una acción por turno).</li>
+                <li>Completa tu cuerpo con <strong>Corazón, Cerebro, Pulmones y Hueso</strong>, todos sanos.</li>
+                <li>Los <strong>virus</strong> infectan órganos rivales; un segundo virus sobre el mismo órgano lo destruye.</li>
+                <li>Las <strong>medicinas</strong> curan; si el órgano ya está sano, le dan escudo. Dos escudos = inmune.</li>
+                <li>Si un órgano protegido recibe un virus, pierde un escudo antes de infectarse.</li>
+              </ol>
+            </div>
           </div>
         </div>
       )}

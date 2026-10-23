@@ -257,6 +257,24 @@
   margin-top: 0.25rem;
 }
 
+.hub-return-btn {
+  width: 100%;
+  margin-top: 0.55rem;
+  justify-content: center;
+}
+
+.mini-lobby-join-hint {
+  margin: 0.85rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: rgba(210, 228, 240, 0.78);
+  text-align: center;
+}
+
+.mini-lobby-join-hint strong {
+  color: #e8f4ff;
+}
+
 .hub-stage {
   min-height: 0;
   display: flex;
@@ -1833,6 +1851,47 @@
   background:
     linear-gradient(165deg, rgba(8, 28, 48, 0.82), rgba(12, 48, 72, 0.75)),
     url('/bn/ocean-bg.jpg') center / cover no-repeat;
+}
+
+.mini-game.bn-theme .mini-rules-btn {
+  padding: 0.28rem 0.65rem;
+  font-size: 0.8rem;
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+  background: rgba(8, 28, 48, 0.55);
+}
+
+.bn-rules-panel {
+  border-color: rgba(125, 211, 252, 0.35);
+  background: #071820;
+}
+
+.bn-rules-panel .epi-rules-close {
+  border-color: rgba(125, 211, 252, 0.4);
+  background: rgba(8, 35, 52, 0.95);
+  color: #e0f2fe;
+}
+
+.bn-rules-panel .epi-rules-close:hover {
+  background: rgba(14, 60, 90, 0.95);
+  border-color: rgba(125, 211, 252, 0.75);
+}
+
+.bn-rules-panel .epi-rules-scroll {
+  scrollbar-color: rgba(125, 211, 252, 0.55) rgba(255, 255, 255, 0.06);
+}
+
+.bn-rules-panel .epi-rules-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0.85), rgba(56, 189, 248, 0.55));
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.bn-rules-panel .epi-rules-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #bae6fd, #38bdf8);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 .bn-wrap.is-placing,
@@ -5478,27 +5537,91 @@
 
 .epi-rules-panel {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: min(560px, 94vw);
   max-height: 86svh;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid rgba(134, 239, 172, 0.3);
   border-radius: 20px;
-  padding: 1rem;
+  padding: 0;
   background: #071c18;
   color: #eefaf5;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
 .epi-rules-top {
+  position: relative;
+  flex: 0 0 auto;
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 1rem;
+  padding: 0.95rem 3.1rem 0.55rem 1.15rem;
+  min-height: 2.6rem;
+  border-bottom: 1px solid rgba(134, 239, 172, 0.14);
 }
 
 .epi-rules-top h2 {
   margin: 0;
   font-family: 'Fraunces', Georgia, serif;
+}
+
+.epi-rules-close {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  z-index: 2;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(167, 243, 208, 0.35);
+  background: rgba(6, 40, 32, 0.92);
+  color: #e7fff5;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.epi-rules-close:hover {
+  background: rgba(16, 78, 60, 0.95);
+  border-color: rgba(167, 243, 208, 0.7);
+}
+
+.epi-rules-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.85rem 1.15rem 1.2rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(134, 239, 172, 0.55) rgba(255, 255, 255, 0.06);
+}
+
+.epi-rules-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.epi-rules-scroll::-webkit-scrollbar-track {
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 999px;
+}
+
+.epi-rules-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(167, 243, 208, 0.8), rgba(52, 211, 153, 0.55));
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.epi-rules-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #a7f3d0, #34d399);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 .epi-rules-panel ol {
@@ -5536,32 +5659,74 @@
 
 .epi-catalog-name {
   font-size: 0.88rem;
-  line-height: 1.2;
+  line-height: 1.25;
   color: #eefaf5;
+  width: 100%;
+  min-height: 2.5em;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: center;
+}
+
+.epi-catalog-shared {
+  margin: 0.65rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #bdd8d1;
+  text-align: center;
 }
 
 .epi-example-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.8rem;
+  column-gap: 0.8rem;
+  row-gap: 0.85rem;
+  align-items: start;
 }
 
 .epi-example {
   margin: 0;
   display: grid;
+  grid-template-rows: auto auto 1fr;
   gap: 0.45rem;
   justify-items: center;
+  align-content: start;
   text-align: center;
+  height: 100%;
+}
+
+/* Alinea imagen / título / texto entre cartas de la misma fila */
+@supports (grid-template-rows: subgrid) {
+  .epi-example-grid {
+    grid-auto-rows: auto;
+  }
+
+  .epi-example {
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    row-gap: 0.45rem;
+  }
 }
 
 .epi-example-card {
   width: min(8.2rem, 100%);
+  aspect-ratio: 5 / 6;
+}
+
+.epi-example-card .epi-user-card-art,
+.epi-example-card .epi-card-art {
+  width: 100%;
+  height: 100%;
 }
 
 .epi-example figcaption {
+  margin: 0;
   font-size: 0.78rem;
   line-height: 1.35;
   color: #bdd8d1;
+  width: 100%;
+  align-self: start;
 }
 
 @media (max-width: 620px) {

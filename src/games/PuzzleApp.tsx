@@ -8,6 +8,8 @@ type Props = {
   socket: AppSocket
   connected: boolean
   onBack: () => void
+  initialRoom?: RoomSnapshot
+  initialPlayerName?: string
 }
 
 type Session = {
@@ -15,8 +17,18 @@ type Session = {
   playerName: string
 }
 
-export function PuzzleApp({ socket, connected, onBack }: Props) {
-  const [session, setSession] = useState<Session | null>(null)
+export function PuzzleApp({
+  socket,
+  connected,
+  onBack,
+  initialRoom,
+  initialPlayerName,
+}: Props) {
+  const [session, setSession] = useState<Session | null>(() =>
+    initialRoom && initialPlayerName
+      ? { room: initialRoom, playerName: initialPlayerName }
+      : null,
+  )
 
   if (!session) {
     return (

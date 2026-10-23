@@ -85,7 +85,11 @@ export const EPI_REMEDY_NAMES: Record<EpiColor, string> = {
 
 export const EPI_TREATMENT_META: Record<EpiTreatment, { name: string; icon: string; hint: string }> = {
   steal: { name: 'Ladrón', icon: '🥷', hint: 'Roba un órgano sano no inmune si te falta ese color.' },
-  swap: { name: 'Trasplante', icon: '🔀', hint: 'Intercambia uno de tus órganos con uno del rival.' },
+  swap: {
+    name: 'Trasplante',
+    icon: '🔀',
+    hint: 'Intercambia uno de tus órganos por el mismo órgano del rival (mismo color), con su estado de heridas o escudos.',
+  },
   glove: { name: 'Guante', icon: '🧤', hint: 'Descarta toda la mano del rival y le obliga a sacar solo 3 cartas.' },
   negligence: { name: 'Negligencia', icon: '😱', hint: 'Pasa al rival solo las heridas que pueda recibir; las demás se quedan en tu cuerpo.' },
   donation: { name: 'Donación', icon: '❤️', hint: 'Intercambia tu cuerpo completo con el del rival, tal como estén ambos.' },

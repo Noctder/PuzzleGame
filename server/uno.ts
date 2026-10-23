@@ -73,7 +73,11 @@ function dealNewRound(
   }
 
   const discardPile = [starter]
-  const turnPlayerId = players[0]?.id ?? null
+  // Al azar quién empieza la ronda (no siempre el anfitrión)
+  const turnPlayerId =
+    players.length > 0
+      ? players[Math.floor(Math.random() * players.length)]!.id
+      : null
 
   let lastAction = `Empieza con ${cardLabel(starter)}`
   const state: UnoState = {

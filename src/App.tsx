@@ -9,6 +9,7 @@ import { PuzzleApp } from './games/PuzzleApp'
 import { UnoApp } from './games/UnoApp'
 import { WyrApp } from './games/WyrApp'
 import { createSocket, type AppSocket } from './socket'
+import type { RoomSnapshot } from './types'
 import './App.css'
 
 const KIND_TO_GAME: Record<MiniKind, GameId> = {
@@ -35,6 +36,10 @@ export default function App() {
   const [connected, setConnected] = useState(false)
   const [game, setGame] = useState<GameId | null>(null)
   const [boot, setBoot] = useState<{ room: MiniRoomSnapshot; playerName: string } | null>(null)
+  const [puzzleBoot, setPuzzleBoot] = useState<{
+    room: RoomSnapshot
+    playerName: string
+  } | null>(null)
 
   useEffect(() => {
     const sync = () => setConnected(socket.connected)
@@ -60,18 +65,27 @@ export default function App() {
   function backToMenu() {
     setGame(null)
     setBoot(null)
+    setPuzzleBoot(null)
   }
 
   function selectGame(id: GameId) {
     setBoot(null)
+    setPuzzleBoot(null)
     setGame(id)
   }
 
   function quickJoin(room: MiniRoomSnapshot, playerName: string) {
     const id = KIND_TO_GAME[room.kind]
     if (!id) return
+    setPuzzleBoot(null)
     setBoot({ room, playerName })
     setGame(id)
+  }
+
+  function quickJoinPuzzle(room: RoomSnapshot, playerName: string) {
+    setBoot(null)
+    setPuzzleBoot({ room, playerName })
+    setGame('puzzle')
   }
 
   const bootFor = (id: GameId) =>
@@ -87,11 +101,18 @@ export default function App() {
           connected={connected}
           onSelect={selectGame}
           onQuickJoin={quickJoin}
+          onQuickJoinPuzzle={quickJoinPuzzle}
         />
       )}
 
       {game === 'puzzle' && (
-        <PuzzleApp socket={socket} connected={connected} onBack={backToMenu} />
+        <PuzzleApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={puzzleBoot?.room}
+          initialPlayerName={puzzleBoot?.playerName}
+        />
       )}
       {game === 'connect4' && (
         <Connect4App

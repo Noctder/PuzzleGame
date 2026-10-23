@@ -144,6 +144,15 @@ export type MiniClientToServer = {
     payload: { roomId: string; playerId: string; playerName: string; kind?: MiniKind },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
+  /** ¿Tengo una sala mini activa? (para “Regresar / Volver a unirse”). */
+  findMyMiniRoom: (
+    payload: { playerId: string; kind?: MiniKind },
+    ack: (
+      result:
+        | { ok: true; room: MiniRoomSnapshot | null }
+        | { ok: false; error: string },
+    ) => void,
+  ) => void
   miniStart: () => void
   c4Move: (payload: { col: number }) => void
   c4Rematch: () => void

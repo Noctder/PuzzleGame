@@ -44,9 +44,11 @@ export function emptyConnect4(players: PlayerInfo[]): C4State {
     marks[players[1].id] = 'Y'
     scores[players[1].id] = 0
   }
+  // Al azar quién empieza (R o Y), no siempre el anfitrión
+  const turn: 'R' | 'Y' = players.length >= 2 && Math.random() < 0.5 ? 'Y' : 'R'
   return {
     board: Array(C4_COLS * C4_ROWS).fill('') as C4Cell[],
-    turn: 'R',
+    turn,
     marks,
     winner: null,
     scores,

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Dos a Distancia">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="2" x2="26" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1a3f63"/>
+      <stop offset="1" stop-color="#2a6296"/>
+    </linearGradient>
+    <radialGradient id="orbA" cx="35%" cy="32%" r="65%">
+      <stop stop-color="#f0f7fc"/>
+      <stop offset="0.55" stop-color="#8eb8e0"/>
+      <stop offset="1" stop-color="#3d6f9e"/>
+    </radialGradient>
+    <radialGradient id="orbB" cx="35%" cy="32%" r="65%">
+      <stop stop-color="#e4f1fa"/>
+      <stop offset="0.5" stop-color="#6fa8d6"/>
+      <stop offset="1" stop-color="#2f5f93"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="32" height="32" rx="8" fill="url(#bg)"/>
+
+  <path
+    d="M9.5 18.5 C14 11.5, 18 11.5, 22.5 18.5"
+    fill="none"
+    stroke="#b7d4ea"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-dasharray="2.2 2.4"
+    opacity="0.9"
+  />
+
+  <circle cx="9.2" cy="19.2" r="4.1" fill="url(#orbA)"/>
+  <circle cx="22.8" cy="19.2" r="4.1" fill="url(#orbB)"/>
+
+  <circle cx="7.9" cy="17.8" r="1.15" fill="#ffffff" opacity="0.55"/>
+  <circle cx="21.5" cy="17.8" r="1.15" fill="#ffffff" opacity="0.45"/>
+</svg>

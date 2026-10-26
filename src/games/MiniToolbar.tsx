@@ -14,6 +14,8 @@ type Props = {
   onMenu: () => void
   playerLabel?: (player: PlayerInfo) => string
   className?: string
+  /** Partida en pausa: rival desconectado / puede volver */
+  waitingRejoin?: boolean
 }
 
 export function MiniToolbar({
@@ -26,39 +28,54 @@ export function MiniToolbar({
   onMenu,
   playerLabel,
   className = '',
+  waitingRejoin = false,
 }: Props) {
   return (
-    <div className={`toolbar ${className}`.trim()}>
-      <div className="toolbar-left">
-        <button
-          type="button"
-          className="room-badge room-menu-trigger"
-          aria-label="Volver al menú"
-          onClick={onMenu}
-        >
-          <span className="hamburger" aria-hidden>
-            <span />
-            <span />
-            <span />
-          </span>
-          Sala {roomId}
-        </button>
-        {leftExtra}
-      </div>
+    <>
+      <div className={`toolbar ${className}`.trim()}>
+        <div className="toolbar-left">
+          <button
+            type="button"
+            className="room-badge room-menu-trigger"
+            aria-label="Volver al menú"
+            onClick={onMenu}
+          >
+            <span className="hamburger" aria-hidden>
+              <span />
+              <span />
+              <span />
+            </span>
+            Sala {roomId}
+          </button>
+          {leftExtra}
+        </div>
 
-      <div className="toolbar-center">
-        <span className="mini-toolbar-status">{center}</span>
-      </div>
-
-      <div className="toolbar-right">
-        {players.map((p) => (
-          <span key={p.id} className="player-chip" style={{ borderColor: p.color }}>
-            {playerLabel ? playerLabel(p) : p.name}
-            {p.id === localPlayerId ? ' (tú)' : ''}
+        <div className="toolbar-center">
+          <span className="mini-toolbar-status">
+            {waitingRejoin ? 'Esperando rival…' : center}
           </span>
-        ))}
-        {rightExtra}
+        </div>
+
+        <div className="toolbar-right">
+          {players.map((p) => (
+            <span
+              key={p.id}
+              className={`player-chip ${p.connected === false ? 'is-away' : ''}`}
+              style={{ borderColor: p.color }}
+            >
+              {playerLabel ? playerLabel(p) : p.name}
+              {p.id === localPlayerId ? ' (tú)' : ''}
+              {p.connected === false ? ' · ausente' : ''}
+            </span>
+          ))}
+          {rightExtra}
+        </div>
       </div>
-    </div>
+      {waitingRejoin ? (
+        <div className="mini-rejoin-banner" role="status">
+          Rival ausente. La partida sigue en pausa; puede volver a unirse con el código de sala.
+        </div>
+      ) : null}
+    </>
   )
 }

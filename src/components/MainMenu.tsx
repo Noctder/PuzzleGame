@@ -19,6 +19,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   wyr: 'wyr',
   uno: 'uno',
   epidemia: 'epidemia',
+  ahorcado: 'ahorcado',
 }
 
 export function MainMenu({
@@ -141,7 +142,7 @@ export function MainMenu({
 
       <header className="hub-chrome">
         <div className="hub-brand">
-          <span className="hub-mark" aria-hidden />
+          <img className="hub-mark" src="/favicon.svg?v=2" alt="" width={32} height={32} />
           <div>
             <p className="hub-brand-name">Dos a Distancia</p>
             <p className="hub-brand-tag">Juegos para ustedes dos</p>

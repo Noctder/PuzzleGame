@@ -4,6 +4,7 @@ import type { GameId } from './games/catalog'
 import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
 import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
+import { AhorcadoApp } from './games/AhorcadoApp'
 import { EpidemiaApp } from './games/EpidemiaApp'
 import { PuzzleApp } from './games/PuzzleApp'
 import { UnoApp } from './games/UnoApp'
@@ -18,6 +19,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   wyr: 'wyr',
   uno: 'uno',
   epidemia: 'epidemia',
+  ahorcado: 'ahorcado',
 }
 
 export default function App() {
@@ -63,6 +65,9 @@ export default function App() {
   }, [socket])
 
   function backToMenu() {
+    // Salida voluntaria: abandono real en el server.
+    // «Regresar» en el menú solo aplica tras desconexión (sigue en el roster).
+    socket.emit('leaveMiniRoom')
     setGame(null)
     setBoot(null)
     setPuzzleBoot(null)
@@ -157,6 +162,15 @@ export default function App() {
           onBack={backToMenu}
           initialRoom={bootFor('epidemia')?.room}
           initialPlayerName={bootFor('epidemia')?.playerName}
+        />
+      )}
+      {game === 'ahorcado' && (
+        <AhorcadoApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('ahorcado')?.room}
+          initialPlayerName={bootFor('ahorcado')?.playerName}
         />
       )}
     </div>

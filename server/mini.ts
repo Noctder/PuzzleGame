@@ -15,10 +15,12 @@ import { WYR_QUESTIONS } from '../src/games/wyrQuestions'
 
 import type { UnoState } from '../src/games/unoLogic'
 import type { EpiState } from '../src/games/epidemiaLogic'
+import type { AhMode, AhState } from '../src/games/ahorcadoLogic'
 import { emptyUno, publicUno } from './uno'
 import { emptyEpidemia, publicEpidemia } from './epidemia'
+import { emptyAhorcado, publicAhorcado } from './ahorcado'
 
-export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi'> & {
+export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi' | 'ah' | 'waitingRejoin'> & {
   sockets: Map<string, string>
   /** Estado completo de batalla naval (con flotas ocultas) */
   bnFull?: BnState
@@ -26,6 +28,13 @@ export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi'> & {
   unoFull?: UnoState
   /** Estado completo de ¡Epidemia! (manos ocultas) */
   epiFull?: EpiState
+  /** Ahorcado: la palabra secreta vive aquí */
+  ahFull?: AhState
+  /**
+   * Asiento de una partida ya empezada: el jugador salió (o se fue a otra sala)
+   * pero el estado se conserva para que vuelva el mismo id.
+   */
+  vacantSeat?: { playerId: string; name: string; color: string } | null
 }
 
 export const C4_COLS = 7
@@ -120,20 +129,70 @@ export function emptyWyr(players: PlayerInfo[]): WyrState {
   }
 }
 
-export function initKindState(kind: MiniKind, players: PlayerInfo[]) {
+export function initKindState(
+  kind: MiniKind,
+  players: PlayerInfo[],
+  opts?: { ahMode?: AhMode; ahPrev?: AhState },
+) {
   if (kind === 'connect4') {
-    return { c4: emptyConnect4(players), bnFull: undefined, unoFull: undefined, epiFull: undefined, wyr: undefined }
+    return {
+      c4: emptyConnect4(players),
+      bnFull: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
+      ahFull: undefined,
+      wyr: undefined,
+    }
   }
   if (kind === 'battleship') {
-    return { bnFull: emptyBattleship(players), c4: undefined, unoFull: undefined, epiFull: undefined, wyr: undefined }
+    return {
+      bnFull: emptyBattleship(players),
+      c4: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
+      ahFull: undefined,
+      wyr: undefined,
+    }
   }
   if (kind === 'uno') {
-    return { unoFull: emptyUno(players), c4: undefined, bnFull: undefined, epiFull: undefined, wyr: undefined }
+    return {
+      unoFull: emptyUno(players),
+      c4: undefined,
+      bnFull: undefined,
+      epiFull: undefined,
+      ahFull: undefined,
+      wyr: undefined,
+    }
   }
   if (kind === 'epidemia') {
-    return { epiFull: emptyEpidemia(players), c4: undefined, bnFull: undefined, unoFull: undefined, wyr: undefined }
+    return {
+      epiFull: emptyEpidemia(players),
+      c4: undefined,
+      bnFull: undefined,
+      unoFull: undefined,
+      ahFull: undefined,
+      wyr: undefined,
+    }
   }
-  return { wyr: emptyWyr(players), bnFull: undefined, c4: undefined, unoFull: undefined, epiFull: undefined }
+  if (kind === 'ahorcado') {
+    const mode = opts?.ahMode ?? opts?.ahPrev?.mode ?? 'coop'
+    return {
+      ahFull: emptyAhorcado(players, mode, opts?.ahPrev),
+      c4: undefined,
+      bnFull: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
+      wyr: undefined,
+    }
+  }
+  return {
+    wyr: emptyWyr(players),
+    bnFull: undefined,
+    c4: undefined,
+    unoFull: undefined,
+    epiFull: undefined,
+    ahFull: undefined,
+  }
 }
 
 export function dropConnect4(
@@ -376,7 +435,7 @@ export function applyBnFire(
 }
 
 export function publicBattleship(room: MiniRoom, viewerId: string): MiniRoomSnapshot {
-  const { sockets: _s, bnFull, ...rest } = room
+  const { sockets: _s, bnFull, vacantSeat: _v, ...rest } = room
   const full = bnFull
   if (!full) {
     return { ...rest, bn: undefined }
@@ -418,23 +477,52 @@ export function publicWyr(state: WyrState, viewerId?: string): WyrState {
   return { ...state, votes }
 }
 
+function annotateMiniPlayers(room: MiniRoom): PlayerInfo[] {
+  const online = new Set(room.sockets.values())
+  return room.players.map((p) => ({
+    ...p,
+    connected: online.has(p.id),
+  }))
+}
+
+/** True si la partida está en pausa por ausencia (no se aceptan jugadas). */
+export function miniPausedForRejoin(room: MiniRoom): boolean {
+  if (!room.started) return false
+  if (room.vacantSeat) return true
+  if (room.players.length < 2) return true
+  const online = new Set(room.sockets.values())
+  return room.players.some((p) => !online.has(p.id))
+}
+
 export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot {
+  const players = annotateMiniPlayers(room)
+  const waitingRejoin = miniPausedForRejoin(room)
+
+  let snap: MiniRoomSnapshot
   if (room.kind === 'battleship' && viewerId) {
-    return publicBattleship(room, viewerId)
+    snap = publicBattleship(room, viewerId)
+  } else if (room.kind === 'uno' && viewerId && room.unoFull) {
+    const { sockets: _s, bnFull: _b, unoFull, epiFull: _e, ahFull: _a, vacantSeat: _v, ...rest } =
+      room
+    snap = { ...rest, uno: publicUno(unoFull, viewerId) }
+  } else if (room.kind === 'epidemia' && viewerId && room.epiFull) {
+    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull, ahFull: _a, vacantSeat: _v, ...rest } =
+      room
+    snap = { ...rest, epi: publicEpidemia(epiFull, viewerId) }
+  } else if (room.kind === 'ahorcado' && room.ahFull) {
+    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ahFull, vacantSeat: _v, ...rest } =
+      room
+    snap = { ...rest, ah: publicAhorcado(ahFull, viewerId) }
+  } else {
+    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ahFull: _a, vacantSeat: _v, ...rest } =
+      room
+    snap =
+      room.kind === 'wyr' && room.wyr
+        ? { ...rest, wyr: publicWyr(room.wyr, viewerId) }
+        : rest
   }
-  if (room.kind === 'uno' && viewerId && room.unoFull) {
-    const { sockets: _s, bnFull: _b, unoFull, epiFull: _e, ...rest } = room
-    return { ...rest, uno: publicUno(unoFull, viewerId) }
-  }
-  if (room.kind === 'epidemia' && viewerId && room.epiFull) {
-    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull, ...rest } = room
-    return { ...rest, epi: publicEpidemia(epiFull, viewerId) }
-  }
-  const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ...rest } = room
-  if (room.kind === 'wyr' && room.wyr) {
-    return { ...rest, wyr: publicWyr(room.wyr, viewerId) }
-  }
-  return rest
+
+  return { ...snap, players, waitingRejoin }
 }
 
 export function revealWyr(state: WyrState, players: PlayerInfo[]): WyrState {

@@ -395,6 +395,7 @@ export function WyrApp({
         roomId={room.roomId}
         localPlayerId={myId}
         players={room.players}
+        waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         className="wyr-toolbar"
         center={status}

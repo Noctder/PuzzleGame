@@ -23,6 +23,7 @@ import {
   emptyConnect4,
   emptyWyr,
   initKindState,
+  miniPausedForRejoin,
   nextWyr,
   publicMini,
   randomPlaceFleet,
@@ -33,6 +34,13 @@ import {
 } from './mini'
 import { applyUnoDraw, applyUnoPlay, applyUnoRules, rematchUno } from './uno'
 import { applyEpiDiscard, applyEpiPlay, rematchEpidemia } from './epidemia'
+import {
+  ahShouldKeepVersusDeal,
+  applyAhGuess,
+  applyAhPickCard,
+  rematchAhorcado,
+} from './ahorcado'
+import type { AhMode } from '../src/games/ahorcadoLogic'
 import type { UnoColor, UnoHouseRules } from '../src/games/unoLogic'
 import { DEFAULT_UNO_RULES } from '../src/games/unoLogic'
 
@@ -406,8 +414,9 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   pingTimeout: 60000,
 })
 
-/** Tras desconectar, se guarda el asiento ~90s para poder reengancharse. */
+/** Lobby: gracia corta. Partida empezada: más tiempo (móvil / pestaña / red). */
 const MINI_GRACE_MS = 90_000
+const MINI_STARTED_GRACE_MS = 10 * 60_000
 const miniDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 function miniGraceKey(roomId: string, playerId: string) {
@@ -423,8 +432,91 @@ function cancelMiniGrace(roomId: string, playerId: string) {
   }
 }
 
+function cancelAllMiniGracesForRoom(roomId: string) {
+  const prefix = `${roomId}:`
+  for (const [key, t] of [...miniDisconnectTimers.entries()]) {
+    if (!key.startsWith(prefix)) continue
+    clearTimeout(t)
+    miniDisconnectTimers.delete(key)
+  }
+}
+
+function unbindMiniPlayerSockets(room: MiniRoom, playerId: string) {
+  for (const [sid, pid] of [...room.sockets.entries()]) {
+    if (pid === playerId) room.sockets.delete(sid)
+  }
+}
+
+/**
+ * Vuelve la sala a lobby.
+ * @param keepVersusDeal Solo en salida de lobby: conserva manos versus si ya se repartieron.
+ */
+function resetMiniToLobby(room: MiniRoom, keepVersusDeal = false) {
+  room.started = false
+  room.vacantSeat = null
+  const prevAh = room.ahFull
+  if (keepVersusDeal && room.kind === 'ahorcado' && ahShouldKeepVersusDeal(prevAh)) {
+    prevAh!.scores = Object.fromEntries(
+      room.players.map((p) => [p.id, prevAh!.scores[p.id] ?? 0]),
+    )
+    return
+  }
+  Object.assign(
+    room,
+    initKindState(room.kind, room.players, {
+      ahMode: prevAh?.mode,
+      ahPrev: prevAh,
+    }),
+  )
+}
+
+/**
+ * Quita al jugador (salida voluntaria o lobby).
+ * - Vacía → destruye la sala.
+ * - Partida empezada → abandono real: sin vacantSeat; el rival vuelve a lobby.
+ * - Lobby → reinicia estado para quien quede.
+ * (La pausa por desconexión NO usa esto: el jugador sigue en el roster.)
+ */
+function removeMiniPlayer(room: MiniRoom, playerId: string): boolean {
+  cancelMiniGrace(room.roomId, playerId)
+  unbindMiniPlayerSockets(room, playerId)
+  const wasStarted = room.started
+  room.players = room.players.filter((p) => p.id !== playerId)
+  if (room.vacantSeat?.playerId === playerId) {
+    room.vacantSeat = null
+  }
+  if (room.players.length === 0) {
+    cancelAllMiniGracesForRoom(room.roomId)
+    miniRooms.delete(room.roomId)
+    return false
+  }
+  if (room.hostId === playerId) {
+    room.hostId = room.players[0]!.id
+  }
+
+  resetMiniToLobby(room, !wasStarted)
+  return true
+}
+
+/** Libera asiento huérfano (soft-leave antiguo) al cambiar de juego. */
+function releaseOrphanVacantSeat(room: MiniRoom, playerId: string): boolean {
+  if (room.vacantSeat?.playerId !== playerId) return false
+  room.vacantSeat = null
+  if (room.players.length === 0) {
+    cancelAllMiniGracesForRoom(room.roomId)
+    miniRooms.delete(room.roomId)
+    return false
+  }
+  if (room.started) resetMiniToLobby(room, false)
+  return true
+}
+
+/** Tras desconectar: en partida no se reinicia; solo se destruye si nadie vuelve. */
 function scheduleMiniPlayerRemoval(roomId: string, playerId: string) {
   cancelMiniGrace(roomId, playerId)
+  const roomNow = miniRooms.get(roomId)
+  const grace =
+    roomNow?.started ? MINI_STARTED_GRACE_MS : MINI_GRACE_MS
   const key = miniGraceKey(roomId, playerId)
   const timer = setTimeout(() => {
     miniDisconnectTimers.delete(key)
@@ -433,19 +525,19 @@ function scheduleMiniPlayerRemoval(roomId: string, playerId: string) {
     const stillOnline = [...room.sockets.values()].includes(playerId)
     if (stillOnline) return
 
-    room.players = room.players.filter((p) => p.id !== playerId)
-    if (room.players.length === 0) {
-      miniRooms.delete(roomId)
+    if (room.started) {
+      // Sigue ausente: no tocar el estado. Si nadie está conectado, cerrar sala.
+      if (room.sockets.size === 0) {
+        cancelAllMiniGracesForRoom(roomId)
+        miniRooms.delete(roomId)
+        return
+      }
+      emitMiniRoom(room)
       return
     }
-    if (room.hostId === playerId) {
-      room.hostId = room.players[0]!.id
-    }
-    // Pareja abandonó de verdad: volver a espera (sin borrar el código)
-    room.started = false
-    Object.assign(room, initKindState(room.kind, room.players))
-    emitMiniRoom(room)
-  }, MINI_GRACE_MS)
+
+    if (removeMiniPlayer(room, playerId)) emitMiniRoom(room)
+  }, grace)
   miniDisconnectTimers.set(key, timer)
 }
 
@@ -467,34 +559,54 @@ function findMiniRoomByPlayer(playerId: string, kind?: MiniKind): MiniRoom | und
   for (const room of miniRooms.values()) {
     if (kind && room.kind !== kind) continue
     if (room.players.some((p) => p.id === playerId)) return room
+    if (room.vacantSeat?.playerId === playerId) return room
   }
   return undefined
+}
+
+/** Restaura asiento vacío de una partida en curso (mismo playerId). */
+function reclaimVacantSeat(
+  room: MiniRoom,
+  playerId: string,
+  playerName: string,
+): boolean {
+  const seat = room.vacantSeat
+  if (!seat || seat.playerId !== playerId) return false
+  if (room.players.some((p) => p.id === playerId)) {
+    room.vacantSeat = null
+    return true
+  }
+  room.players.push({
+    id: seat.playerId,
+    name: playerName.trim().slice(0, 20) || seat.name,
+    color: seat.color,
+  })
+  room.vacantSeat = null
+  return true
 }
 
 /** Saca al jugador de otras salas (p. ej. cambió de juego en el menú). */
 function leaveOtherMiniRooms(playerId: string, keepRoomId?: string) {
   for (const room of [...miniRooms.values()]) {
     if (keepRoomId && room.roomId === keepRoomId) continue
-    if (!room.players.some((p) => p.id === playerId)) continue
-
-    cancelMiniGrace(room.roomId, playerId)
-    for (const [sid, pid] of [...room.sockets.entries()]) {
-      if (pid === playerId) room.sockets.delete(sid)
-    }
-    room.players = room.players.filter((p) => p.id !== playerId)
-    if (room.players.length === 0) {
-      miniRooms.delete(room.roomId)
+    if (room.players.some((p) => p.id === playerId)) {
+      if (removeMiniPlayer(room, playerId)) emitMiniRoom(room)
       continue
     }
-    if (room.hostId === playerId) room.hostId = room.players[0]!.id
-    room.started = false
-    Object.assign(room, initKindState(room.kind, room.players))
-    emitMiniRoom(room)
+    if (room.vacantSeat?.playerId === playerId) {
+      if (releaseOrphanVacantSeat(room, playerId)) emitMiniRoom(room)
+    }
   }
 }
 
 function emitMiniRoom(room: MiniRoom) {
-  if (room.kind === 'battleship' || room.kind === 'uno' || room.kind === 'wyr' || room.kind === 'epidemia') {
+  if (
+    room.kind === 'battleship' ||
+    room.kind === 'uno' ||
+    room.kind === 'wyr' ||
+    room.kind === 'epidemia' ||
+    room.kind === 'ahorcado'
+  ) {
     for (const [socketId, playerId] of room.sockets) {
       io.to(socketId).emit('miniRoomUpdated', publicMini(room, playerId))
     }
@@ -606,7 +718,7 @@ io.on('connection', (socket) => {
   socket.on('createMiniRoom', (payload, ack) => {
     try {
       const kind = payload.kind as MiniKind
-      if (!['connect4', 'battleship', 'wyr', 'uno', 'epidemia'].includes(kind)) {
+      if (!['connect4', 'battleship', 'wyr', 'uno', 'epidemia', 'ahorcado'].includes(kind)) {
         ack({ ok: false, error: 'Juego no válido.' })
         return
       }
@@ -622,6 +734,10 @@ io.on('connection', (socket) => {
       const existing = findMiniRoomByPlayer(playerId, kind)
       if (existing) {
         leaveOtherMiniRooms(playerId, existing.roomId)
+        // Recuperar asiento vacío: si no, el cliente ve la vista/mano equivocada
+        if (existing.vacantSeat?.playerId === playerId) {
+          reclaimVacantSeat(existing, playerId, playerName)
+        }
         bindMiniSocket(existing, socket.id, playerId, socket)
         const me = existing.players.find((p) => p.id === playerId)
         if (me) me.name = playerName
@@ -641,6 +757,8 @@ io.on('connection', (socket) => {
         color: PLAYER_COLORS[0],
       }
       const players = [player]
+      const ahMode: AhMode | undefined =
+        kind === 'ahorcado' && payload.ahMode === 'versus' ? 'versus' : kind === 'ahorcado' ? 'coop' : undefined
       const room: MiniRoom = {
         roomId: id,
         kind,
@@ -648,7 +766,7 @@ io.on('connection', (socket) => {
         hostId: playerId,
         started: false,
         sockets: new Map([[socket.id, playerId]]),
-        ...initKindState(kind, players),
+        ...initKindState(kind, players, ahMode ? { ahMode } : undefined),
       }
       miniRooms.set(id, room)
       currentRoomId = id
@@ -679,6 +797,25 @@ io.on('connection', (socket) => {
       return { ok: true, room: publicMini(room, playerId) }
     }
 
+    // Misma partida: recuperar asiento sin reiniciar estado
+    if (room.vacantSeat?.playerId === playerId) {
+      leaveOtherMiniRooms(playerId, room.roomId)
+      reclaimVacantSeat(room, playerId, playerName)
+      bindMiniSocket(room, socket.id, playerId, socket)
+      currentRoomId = room.roomId
+      currentPlayerId = playerId
+      inMini = true
+      emitMiniRoom(room)
+      return { ok: true, room: publicMini(room, playerId) }
+    }
+
+    if (room.started && room.vacantSeat) {
+      return {
+        ok: false,
+        error: 'Hay una partida en pausa. Debe volver el jugador que salió.',
+      }
+    }
+
     if (room.players.length >= 2) {
       return { ok: false, error: 'La sala ya está llena (máximo 2).' }
     }
@@ -691,8 +828,16 @@ io.on('connection', (socket) => {
     }
     room.players.push(player)
     bindMiniSocket(room, socket.id, playerId, socket)
-    Object.assign(room, initKindState(room.kind, room.players))
+    const prevAh = room.ahFull
+    Object.assign(
+      room,
+      initKindState(room.kind, room.players, {
+        ahMode: prevAh?.mode,
+        ahPrev: prevAh,
+      }),
+    )
     room.started = true
+    room.vacantSeat = null
     currentRoomId = room.roomId
     currentPlayerId = playerId
     inMini = true
@@ -779,7 +924,15 @@ io.on('connection', (socket) => {
         ack({ ok: false, error: 'Código incorrecto' })
         return
       }
-      const me = room.players.find((p) => p.id === playerId)
+      let me = room.players.find((p) => p.id === playerId)
+      if (!me && room.vacantSeat?.playerId === playerId) {
+        reclaimVacantSeat(
+          room,
+          playerId,
+          payload.playerName?.trim() || room.vacantSeat.name,
+        )
+        me = room.players.find((p) => p.id === playerId)
+      }
       if (!me) {
         ack({ ok: false, error: 'Ya no estás en esa sala.' })
         return
@@ -798,6 +951,28 @@ io.on('connection', (socket) => {
     }
   })
 
+  /**
+   * Salida voluntaria (menú / «Volver al lobby»).
+   * Abandono real: sin vacantSeat. Si queda alguien en partida, vuelve a lobby.
+   * (Desconexión temporal ≠ esto: el jugador sigue en roster y puede «Regresar».)
+   */
+  socket.on('leaveMiniRoom', () => {
+    if (!inMini || !currentRoomId || !currentPlayerId) {
+      inMini = false
+      currentRoomId = null
+      return
+    }
+    const roomId = currentRoomId
+    const playerId = currentPlayerId
+    const room = miniRooms.get(roomId)
+    socket.leave(roomId)
+    currentRoomId = null
+    inMini = false
+    if (!room) return
+
+    if (removeMiniPlayer(room, playerId)) emitMiniRoom(room)
+  })
+
   socket.on('miniStart', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
@@ -809,6 +984,7 @@ io.on('connection', (socket) => {
   socket.on('c4Move', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.c4 || !room.started || room.c4.winner) return
     const mark = room.c4.marks[currentPlayerId]
     if (!mark || room.c4.turn !== mark) return
@@ -829,6 +1005,7 @@ io.on('connection', (socket) => {
   socket.on('c4Rematch', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.c4) return
     const scores = { ...room.c4.scores }
     const marks = { ...room.c4.marks }
@@ -841,6 +1018,7 @@ io.on('connection', (socket) => {
   socket.on('bnPlace', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull || room.bnFull.phase !== 'placing') return
     const board = room.bnFull.boards[currentPlayerId]
     if (!board) return
@@ -862,6 +1040,7 @@ io.on('connection', (socket) => {
   socket.on('bnUnplace', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull || room.bnFull.phase !== 'placing') return
     const board = room.bnFull.boards[currentPlayerId]
     if (!board) return
@@ -873,6 +1052,7 @@ io.on('connection', (socket) => {
   socket.on('bnAutoPlace', () => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull || room.bnFull.phase !== 'placing') return
     const board = room.bnFull.boards[currentPlayerId]
     if (!board || board.ready) return
@@ -884,6 +1064,7 @@ io.on('connection', (socket) => {
   socket.on('bnReady', () => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull || room.bnFull.phase !== 'placing') return
     const board = room.bnFull.boards[currentPlayerId]
     if (!board || !allShipsPlaced(board)) return
@@ -901,6 +1082,7 @@ io.on('connection', (socket) => {
   socket.on('bnFire', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull) return
     if (!applyBnFire(room.bnFull, currentPlayerId, payload.row, payload.col)) return
     emitMiniRoom(room)
@@ -909,6 +1091,7 @@ io.on('connection', (socket) => {
   socket.on('bnRematch', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.bnFull) return
     const scores = { ...room.bnFull.scores }
     room.bnFull = emptyBattleship(room.players)
@@ -921,6 +1104,7 @@ io.on('connection', (socket) => {
     const choice = payload?.choice
     if (choice !== 'a' && choice !== 'b') return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.wyr || !room.started || room.wyr.revealed || room.wyr.phase !== 'playing') return
     // La elección queda bloqueada: no se puede cambiar mientras espera.
     if (room.wyr.votes[currentPlayerId]) return
@@ -935,6 +1119,7 @@ io.on('connection', (socket) => {
   socket.on('wyrNext', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.wyr || room.wyr.phase !== 'playing') return
     room.wyr = nextWyr(room.wyr, room.players)
     emitMiniRoom(room)
@@ -943,6 +1128,7 @@ io.on('connection', (socket) => {
   socket.on('wyrRestart', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.wyr || room.wyr.phase !== 'finished') return
     room.wyr = emptyWyr(room.players)
     emitMiniRoom(room)
@@ -951,6 +1137,7 @@ io.on('connection', (socket) => {
   socket.on('unoPlay', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull || !room.started) return
     const color = payload.color as UnoColor | undefined
     const ids =
@@ -966,6 +1153,7 @@ io.on('connection', (socket) => {
   socket.on('unoDraw', () => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull || !room.started) return
     if (!applyUnoDraw(room.unoFull, currentPlayerId)) return
     emitMiniRoom(room)
@@ -974,6 +1162,7 @@ io.on('connection', (socket) => {
   socket.on('unoRematch', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull) return
     room.unoFull = rematchUno(room.unoFull, room.players)
     emitMiniRoom(room)
@@ -982,6 +1171,7 @@ io.on('connection', (socket) => {
   socket.on('epiPlay', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.epiFull || !room.started) return
     if (!payload?.cardId) return
     if (
@@ -1002,6 +1192,7 @@ io.on('connection', (socket) => {
   socket.on('epiDiscard', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     const cardIds: string[] = Array.isArray(payload?.cardIds) ? payload.cardIds : []
     if (!room?.epiFull || !room.started || cardIds.length === 0) return
     if (!applyEpiDiscard(room.epiFull, currentPlayerId, cardIds)) return
@@ -1011,14 +1202,46 @@ io.on('connection', (socket) => {
   socket.on('epiRematch', () => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.epiFull) return
     room.epiFull = rematchEpidemia(room.epiFull, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('ahGuess', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.ahFull || !room.started) return
+    if (!applyAhGuess(room.ahFull, room.players, currentPlayerId, payload?.letter ?? '')) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('ahPickCard', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.ahFull || !room.started) return
+    if (!applyAhPickCard(room.ahFull, room.players, currentPlayerId, payload?.cardId ?? '')) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('ahRematch', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.ahFull) return
+    if (room.hostId !== currentPlayerId) return
+    const mode: AhMode | undefined =
+      payload?.mode === 'versus' || payload?.mode === 'coop' ? payload.mode : undefined
+    room.ahFull = rematchAhorcado(room.ahFull, room.players, mode)
     emitMiniRoom(room)
   })
 
   socket.on('unoSetRules', (payload) => {
     if (!currentRoomId || !inMini) return
     const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull) return
     const cur = room.unoFull.rules ?? DEFAULT_UNO_RULES
     const next: UnoHouseRules = {
@@ -1144,11 +1367,12 @@ io.on('connection', (socket) => {
     if (inMini) {
       const room = miniRooms.get(currentRoomId)
       if (!room || !currentPlayerId) return
-      // Solo soltar el socket: el asiento se guarda un rato (móvil / WhatsApp)
+      // Solo soltar el socket: en partida el estado NO se reinicia
       room.sockets.delete(socket.id)
       const stillHere = [...room.sockets.values()].includes(currentPlayerId)
       if (!stillHere) {
         scheduleMiniPlayerRemoval(currentRoomId, currentPlayerId)
+        emitMiniRoom(room)
       }
       return
     }

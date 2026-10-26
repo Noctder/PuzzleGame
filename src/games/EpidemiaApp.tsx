@@ -425,6 +425,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         roomId={room.roomId}
         localPlayerId={myId}
         players={room.players}
+        waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         center={status}
         leftExtra={

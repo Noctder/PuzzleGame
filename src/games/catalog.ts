@@ -1,4 +1,11 @@
-export type GameId = 'puzzle' | 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia'
+export type GameId =
+  | 'puzzle'
+  | 'connect4'
+  | 'battleship'
+  | 'wyr'
+  | 'uno'
+  | 'epidemia'
+  | 'ahorcado'
 
 export type GameInfo = {
   id: GameId
@@ -58,5 +65,13 @@ export const GAMES: GameInfo[] = [
     tag: 'Cartas · versus',
     ready: true,
     accent: 'accent-epidemia',
+  },
+  {
+    id: 'ahorcado',
+    title: 'Ahorcado',
+    blurb: 'Coop con la misma palabra, o versus con cartas ilustradas cara a cara.',
+    tag: 'Letras · coop / versus',
+    ready: true,
+    accent: 'accent-ahorcado',
   },
 ]

@@ -9,7 +9,14 @@ import {
   shipSprite,
   shipSunkSprite,
 } from './bnAssets'
-import { playBnShotResult, unlockBnSfx } from './bnSfx'
+import {
+  getBnSfxLevels,
+  playBnSfx,
+  playBnShotResult,
+  setBnSfxLevel,
+  unlockBnSfx,
+  type BnSfxKind,
+} from './bnSfx'
 import { MiniLobby } from './MiniLobby'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
@@ -38,7 +45,27 @@ export function BattleshipApp({
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null)
   const [horizontal, setHorizontal] = useState(true)
   const [rulesOpen, setRulesOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [sfxLevels, setSfxLevels] = useState(() => getBnSfxLevels())
   const lastSfxKey = useRef<string | null>(null)
+  /** Evita reproducir el lastShot viejo al entrar / reenganchar a la sala. */
+  const sfxReady = useRef(false)
+
+  function changeSfxLevel(kind: BnSfxKind, next: number) {
+    setBnSfxLevel(kind, next)
+    setSfxLevels(getBnSfxLevels())
+  }
+
+  function previewSfx(kind: BnSfxKind) {
+    unlockBnSfx()
+    playBnSfx(kind)
+  }
+
+  function volIcon(level: number) {
+    if (level <= 3) return '🔈'
+    if (level <= 7) return '🔉'
+    return '🔊'
+  }
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
@@ -71,13 +98,28 @@ export function BattleshipApp({
   }, [room?.bn?.myShips, room?.bn?.phase])
 
   useEffect(() => {
-    const shot = room?.bn?.lastShot
-    if (!shot || room?.bn?.phase === 'placing') return
-    const key = `${shot.by}:${shot.row},${shot.col}:${shot.result}`
-    if (lastSfxKey.current === key) return
+    if (!room?.bn) return
+
+    if (room.bn.phase === 'placing') {
+      lastSfxKey.current = null
+      sfxReady.current = true
+      return
+    }
+
+    const shot = room.bn.lastShot
+    const key = shot ? `${shot.by}:${shot.row},${shot.col}:${shot.result}` : null
+
+    // Primera sincronización tras montar / unirse: guardar jugada actual sin sonar
+    if (!sfxReady.current) {
+      lastSfxKey.current = key
+      sfxReady.current = true
+      return
+    }
+
+    if (!key || key === lastSfxKey.current) return
     lastSfxKey.current = key
-    playBnShotResult(shot.result)
-  }, [room?.bn?.lastShot, room?.bn?.phase])
+    playBnShotResult(shot!.result)
+  }, [room?.roomId, room?.bn, room?.bn?.lastShot, room?.bn?.phase])
 
 
 
@@ -187,19 +229,108 @@ export function BattleshipApp({
         roomId={room.roomId}
         localPlayerId={myId}
         players={room.players}
+        waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         center={status}
         playerLabel={(p) => `${p.name} (${bn?.scores[p.id] ?? 0})`}
         rightExtra={
-          <button
-            type="button"
-            className="ghost mini-rules-btn"
-            onClick={() => setRulesOpen(true)}
-          >
-            Reglas
-          </button>
+          <div className="bn-toolbar-actions">
+            <button
+              type="button"
+              className="ghost mini-rules-btn"
+              onClick={() => setSettingsOpen(true)}
+            >
+              Ajustes
+            </button>
+            <button
+              type="button"
+              className="ghost mini-rules-btn"
+              onClick={() => setRulesOpen(true)}
+            >
+              Reglas
+            </button>
+          </div>
         }
       />
+
+      {settingsOpen && (
+        <div
+          className="epi-rules bn-rules"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bn-settings-title"
+        >
+          <button
+            type="button"
+            className="epi-rules-backdrop"
+            aria-label="Cerrar"
+            onClick={() => setSettingsOpen(false)}
+          />
+          <div className="epi-rules-panel bn-rules-panel bn-settings-panel">
+            <div className="epi-rules-top">
+              <h2 id="bn-settings-title">Ajustes de sonido</h2>
+              <button
+                type="button"
+                className="epi-rules-close"
+                aria-label="Cerrar"
+                onClick={() => setSettingsOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="epi-rules-scroll bn-settings-body">
+              <p className="bn-vol-note" style={{ marginBottom: 0 }}>
+                Cada efecto tiene su propio volumen (1 mínimo · 10 máximo). Pulsa el icono para
+                escucharlo.
+              </p>
+              <ul className="bn-vol-list">
+                {(
+                  [
+                    { kind: 'miss' as const, label: 'Agua (fallo)' },
+                    { kind: 'hit' as const, label: 'Impacto en barco' },
+                    { kind: 'sunk' as const, label: 'Barco hundido' },
+                  ] as const
+                ).map((row) => {
+                  const level = sfxLevels[row.kind]
+                  return (
+                    <li key={row.kind} className="bn-vol-row bn-vol-row-stack">
+                      <div className="bn-vol-row-top">
+                        <span className="bn-vol-row-label">
+                          {row.label} <strong>{level}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="bn-vol-preview"
+                          title={`Probar ${row.label} al volumen ${level}`}
+                          aria-label={`Probar ${row.label}`}
+                          onClick={() => previewSfx(row.kind)}
+                        >
+                          <span className="bn-vol-preview-icon" aria-hidden>
+                            {volIcon(level)}
+                          </span>
+                          Probar
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={10}
+                        step={1}
+                        value={level}
+                        onChange={(e) => changeSfxLevel(row.kind, Number(e.target.value))}
+                        aria-label={`Volumen ${row.label}`}
+                        aria-valuemin={1}
+                        aria-valuemax={10}
+                        aria-valuenow={level}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {rulesOpen && (
         <div

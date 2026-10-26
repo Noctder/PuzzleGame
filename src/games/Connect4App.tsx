@@ -138,6 +138,7 @@ export function Connect4App({
         roomId={room.roomId}
         localPlayerId={myId}
         players={room.players}
+        waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         center={status}
         playerLabel={(p) =>

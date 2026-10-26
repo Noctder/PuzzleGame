@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrandShell } from '../components/BrandShell'
 import type { AppSocket } from '../socket'
+import type { AhMode } from './ahorcadoLogic'
 import { getStablePlayerId, loadMiniSession } from './playerId'
 import type { MiniKind, MiniRoomSnapshot } from './minitypes'
 
@@ -12,6 +13,8 @@ type Props = {
   blurb: string
   onJoined: (room: MiniRoomSnapshot, playerName: string) => void
   onBack: () => void
+  /** Solo Ahorcado: selector Coop / Versus al crear */
+  showAhMode?: boolean
 }
 
 export function MiniLobby({
@@ -22,10 +25,12 @@ export function MiniLobby({
   blurb,
   onJoined,
   onBack,
+  showAhMode = false,
 }: Props) {
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [ahMode, setAhMode] = useState<AhMode>('coop')
   const [canResume, setCanResume] = useState(() => {
     const session = loadMiniSession()
     return session?.kind === kind
@@ -50,9 +55,51 @@ export function MiniLobby({
   function createOrResume() {
     setBusy(true)
     setError(null)
+    const playerId = getStablePlayerId()
+    const name = playerName.trim()
+
+    if (canResume) {
+      socket.emit(
+        'findMyMiniRoom',
+        { playerId, kind },
+        (found) => {
+          if (!found.ok || !found.room) {
+            setBusy(false)
+            setCanResume(false)
+            setError('Ya no hay sala a la que volver. Crea una nueva.')
+            return
+          }
+          socket.emit(
+            'resumeMiniRoom',
+            {
+              roomId: found.room.roomId,
+              playerId,
+              playerName: name,
+              kind,
+            },
+            (result) => {
+              setBusy(false)
+              if (!result.ok) {
+                setError(result.error)
+                setCanResume(false)
+                return
+              }
+              onJoined(result.room, name)
+            },
+          )
+        },
+      )
+      return
+    }
+
     socket.emit(
       'createMiniRoom',
-      { kind, playerName, playerId: getStablePlayerId() },
+      {
+        kind,
+        playerName: name,
+        playerId,
+        ...(showAhMode ? { ahMode } : {}),
+      },
       (result) => {
         setBusy(false)
         if (!result.ok) {
@@ -60,7 +107,7 @@ export function MiniLobby({
           setCanResume(false)
           return
         }
-        onJoined(result.room, playerName.trim())
+        onJoined(result.room, name)
       },
     )
   }
@@ -87,6 +134,33 @@ export function MiniLobby({
             placeholder="Ej. Paco"
           />
         </label>
+
+        {showAhMode && !canResume && (
+          <div className="ah-mode-picker" role="group" aria-label="Modo de juego">
+            <span className="ah-mode-label">Modo</span>
+            <div className="ah-mode-toggle">
+              <button
+                type="button"
+                className={ahMode === 'coop' ? 'is-on' : ''}
+                onClick={() => setAhMode('coop')}
+              >
+                Cooperativo
+              </button>
+              <button
+                type="button"
+                className={ahMode === 'versus' ? 'is-on' : ''}
+                onClick={() => setAhMode('versus')}
+              >
+                Versus
+              </button>
+            </div>
+            <p className="ah-mode-hint">
+              {ahMode === 'coop'
+                ? 'Misma palabra y misma horca. Ganan o pierden juntos.'
+                : 'Cada uno elige una carta para el rival. Compiten cara a cara.'}
+            </p>
+          </div>
+        )}
 
         <button
           type="button"

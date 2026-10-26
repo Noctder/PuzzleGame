@@ -810,6 +810,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         roomId={room.roomId}
         localPlayerId={myId}
         players={room.players}
+        waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         center={status}
         playerLabel={(p) => `${p.name} (${uno?.scores[p.id] ?? 0})`}

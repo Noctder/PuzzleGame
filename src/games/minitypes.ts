@@ -1,9 +1,10 @@
 import type { PlayerInfo } from '../types'
 
-export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia'
+export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia' | 'ahorcado'
 
 export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
 export type { EpiPublicState, EpiCard, EpiColor } from './epidemiaLogic'
+export type { AhPublicState } from './ahorcadoLogic'
 
 export type MiniLobbySnapshot = {
   roomId: string
@@ -11,6 +12,8 @@ export type MiniLobbySnapshot = {
   players: PlayerInfo[]
   hostId: string
   started: boolean
+  /** Partida en curso con alguien ausente: no se reinicia; puede volver a unirse */
+  waitingRejoin?: boolean
 }
 
 export type C4Cell = '' | 'R' | 'Y'
@@ -123,11 +126,19 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
   uno?: import('./unoLogic').UnoPublicState
   /** Vista filtrada de ¡Epidemia! */
   epi?: import('./epidemiaLogic').EpiPublicState
+  /** Ahorcado (coop o versus; vista filtrada por jugador) */
+  ah?: import('./ahorcadoLogic').AhPublicState
 }
 
 export type MiniClientToServer = {
   createMiniRoom: (
-    payload: { kind: MiniKind; playerName: string; playerId: string },
+    payload: {
+      kind: MiniKind
+      playerName: string
+      playerId: string
+      /** Solo ahorcado: modo al crear la sala */
+      ahMode?: import('./ahorcadoLogic').AhMode
+    },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
   joinMiniRoom: (
@@ -153,6 +164,8 @@ export type MiniClientToServer = {
         | { ok: false; error: string },
     ) => void,
   ) => void
+  /** Salida voluntaria al menú: si la sala queda vacía, se destruye. */
+  leaveMiniRoom: () => void
   miniStart: () => void
   c4Move: (payload: { col: number }) => void
   c4Rematch: () => void
@@ -187,6 +200,10 @@ export type MiniClientToServer = {
   }) => void
   epiDiscard: (payload: { cardIds: string[] }) => void
   epiRematch: () => void
+  ahGuess: (payload: { letter: string }) => void
+  ahPickCard: (payload: { cardId: string }) => void
+  /** Solo anfitrión; puede cambiar modo en la revancha */
+  ahRematch: (payload?: { mode?: import('./ahorcadoLogic').AhMode }) => void
 }
 
 export type MiniServerToClient = {

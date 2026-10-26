@@ -28,6 +28,8 @@ export type PlayerInfo = {
   id: string
   name: string
   color: string
+  /** Solo en snapshots: el jugador tiene socket activo en la sala */
+  connected?: boolean
 }
 
 export type RoomConfig = {

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { PlayerInfo } from '../src/types'
 import {
   AH_MAX_WRONG,
@@ -15,16 +16,29 @@ import {
   type AhVersusCard,
 } from '../src/games/ahorcadoLogic'
 
-/** JPGs realmente presentes en public/ah (evita manos con imágenes rotas). */
+const AH_SERVER_DIR = path.dirname(fileURLToPath(import.meta.url))
+
+/**
+ * JPGs del versus en disco. En local suelen estar en public/ah;
+ * en producción Vite los copia a dist/ah (Express sirve dist).
+ * Si solo mirábamos public/, en algunos deploys el join versus
+ * fallaba al repartir (0 cartas) y el rival no podía entrar.
+ */
 function ahJpgFilesOnDisk(): Set<string> {
-  const dir = path.resolve(process.cwd(), 'public', 'ah')
-  if (!fs.existsSync(dir)) return new Set()
-  return new Set(
-    fs
+  const candidates = [
+    path.resolve(process.cwd(), 'dist', 'ah'),
+    path.resolve(process.cwd(), 'public', 'ah'),
+    path.resolve(AH_SERVER_DIR, '..', 'dist', 'ah'),
+    path.resolve(AH_SERVER_DIR, '..', 'public', 'ah'),
+  ]
+  for (const dir of candidates) {
+    if (!fs.existsSync(dir)) continue
+    const files = fs
       .readdirSync(dir)
       .filter((f) => f.toLowerCase().endsWith('.jpg'))
-      .map((f) => f),
-  )
+    if (files.length > 0) return new Set(files)
+  }
+  return new Set()
 }
 
 function otherId(players: PlayerInfo[], playerId: string): string | null {

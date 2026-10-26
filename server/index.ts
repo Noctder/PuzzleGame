@@ -741,6 +741,21 @@ io.on('connection', (socket) => {
         bindMiniSocket(existing, socket.id, playerId, socket)
         const me = existing.players.find((p) => p.id === playerId)
         if (me) me.name = playerName
+        // Lobby: respetar el modo elegido al «crear» de nuevo (coop ↔ versus)
+        if (
+          kind === 'ahorcado' &&
+          !existing.started &&
+          (payload.ahMode === 'versus' || payload.ahMode === 'coop') &&
+          existing.ahFull?.mode !== payload.ahMode
+        ) {
+          Object.assign(
+            existing,
+            initKindState(kind, existing.players, {
+              ahMode: payload.ahMode,
+              ahPrev: existing.ahFull,
+            }),
+          )
+        }
         currentRoomId = existing.roomId
         currentPlayerId = playerId
         inMini = true
@@ -829,13 +844,21 @@ io.on('connection', (socket) => {
     room.players.push(player)
     bindMiniSocket(room, socket.id, playerId, socket)
     const prevAh = room.ahFull
-    Object.assign(
-      room,
-      initKindState(room.kind, room.players, {
-        ahMode: prevAh?.mode,
-        ahPrev: prevAh,
-      }),
-    )
+    try {
+      Object.assign(
+        room,
+        initKindState(room.kind, room.players, {
+          ahMode: prevAh?.mode,
+          ahPrev: prevAh,
+        }),
+      )
+    } catch (err) {
+      // Evitar dejar al jugador a medias en la sala (p. ej. versus sin JPGs).
+      room.players = room.players.filter((p) => p.id !== playerId)
+      unbindMiniPlayerSockets(room, playerId)
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar la partida.'
+      return { ok: false, error: msg }
+    }
     room.started = true
     room.vacantSeat = null
     currentRoomId = room.roomId

@@ -67,6 +67,8 @@ export function PuzzleCanvas({
   const [allowPortrait, setAllowPortrait] = useState(false)
   const { orientation, isPortraitMobile } = useOrientation()
   const dragRef = useRef<DragState | null>(null)
+  const panRef = useRef<{ startX: number; scroll0: number } | null>(null)
+  const panSettledRef = useRef(false)
   const piecesRef = useRef(pieces)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const timerRef = useRef<HTMLSpanElement>(null)
@@ -81,31 +83,44 @@ export function PuzzleCanvas({
   const playerColor = (playerId: string | null | undefined) =>
     room.players.find((p) => p.id === playerId)?.color ?? '#fbbf24'
 
-  // PC/tablet: contain. Móvil vertical: llenar el alto (pan horizontal a las bandejas).
-  // La geometría del tablero compartido NO cambia — solo el zoom local de visualización.
+  // PC/tablet: contain. Móvil vertical: llenar el alto + pan (las piezas están a los lados).
+  // La geometría compartida NO cambia — solo el zoom/pan local.
   useEffect(() => {
     const stage = stageRef.current
     const canvas = canvasRef.current
     if (!stage || !canvas) return
 
+    panSettledRef.current = false
     const fit = () => {
       const rect = stage.getBoundingClientRect()
       if (rect.width < 2 || rect.height < 2) return
       const contain = Math.min(rect.width / room.boardWidth, rect.height / room.boardHeight)
-      let scale = contain
-      if (isPortraitMobile) {
-        // Usa casi todo el alto disponible; el exceso de ancho se desplaza con el dedo
-        const fillH = (rect.height * 0.995) / room.boardHeight
-        scale = Math.max(contain, Math.min(fillH, contain * 2.8))
-      }
+      // Portrait: llenar alto sin tope artificial (antes contain*2.8 dejaba franjas)
+      const scale = isPortraitMobile
+        ? Math.max(contain, (rect.height * 0.995) / room.boardHeight)
+        : contain
       const w = Math.floor(room.boardWidth * scale)
       const h = Math.floor(room.boardHeight * scale)
       canvas.style.width = `${w}px`
       canvas.style.height = `${h}px`
       if (isPortraitMobile && w > rect.width + 4) {
-        stage.scrollLeft = Math.max(0, (w - rect.width) / 2)
+        // Solo la 1ª vez: bandeja izquierda con piezas (no el centro vacío)
+        if (!panSettledRef.current) {
+          const { originX } = getBoardOrigin(
+            room.boardWidth,
+            room.boardHeight,
+            room.cols,
+            room.rows,
+            room.pieceWidth,
+            room.pieceHeight,
+          )
+          const originPx = originX * (w / room.boardWidth)
+          stage.scrollLeft = Math.max(0, originPx - rect.width * 0.55)
+          panSettledRef.current = true
+        }
       } else {
         stage.scrollLeft = 0
+        panSettledRef.current = false
       }
     }
 
@@ -117,7 +132,16 @@ export function PuzzleCanvas({
       ro.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [room.boardWidth, room.boardHeight, ready, isPortraitMobile])
+  }, [
+    room.boardWidth,
+    room.boardHeight,
+    room.cols,
+    room.rows,
+    room.pieceWidth,
+    room.pieceHeight,
+    ready,
+    isPortraitMobile,
+  ])
 
   useEffect(() => {
     if (!remotePieces || suppressRemoteRef.current) return
@@ -335,10 +359,18 @@ export function PuzzleCanvas({
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (room.completed || !ready) return
+    if (!ready) return
     const pt = getLocalPoint(e)
-    const hit = hitTest(pt.x, pt.y)
-    if (!hit) return
+    const hit = room.completed ? null : hitTest(pt.x, pt.y)
+
+    // Hueco vacío en móvil: pan horizontal (el canvas bloquea el scroll nativo)
+    if (!hit) {
+      if (isPortraitMobile && stageRef.current) {
+        panRef.current = { startX: e.clientX, scroll0: stageRef.current.scrollLeft }
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }
+      return
+    }
 
     const now = Date.now()
     const last = lastTapRef.current
@@ -367,6 +399,7 @@ export function PuzzleCanvas({
     setPieces(claimed)
     onClaimPieces(group.map((p) => p.id))
 
+    panRef.current = null
     dragRef.current = {
       groupId: hit.groupId,
       hitId: hit.id,
@@ -378,13 +411,19 @@ export function PuzzleCanvas({
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const pan = panRef.current
+    if (pan && stageRef.current) {
+      stageRef.current.scrollLeft = pan.scroll0 - (e.clientX - pan.startX)
+      return
+    }
+
     const pt = getLocalPoint(e)
     onCursor(pt.x, pt.y)
 
     const drag = dragRef.current
     if (!drag) return
 
-    // En portrait: al arrastrar cerca del borde, desplazar el pan horizontal
+    // Al arrastrar cerca del borde, seguir el pan
     if (isPortraitMobile && stageRef.current) {
       const stage = stageRef.current
       const sr = stage.getBoundingClientRect()
@@ -429,6 +468,11 @@ export function PuzzleCanvas({
   }
 
   function endDrag() {
+    if (panRef.current) {
+      panRef.current = null
+      return
+    }
+
     const drag = dragRef.current
     if (!drag) return
     dragRef.current = null
@@ -517,7 +561,7 @@ export function PuzzleCanvas({
         />
         {isPortraitMobile && (
           <p className="portrait-pan-hint" aria-hidden>
-            Desliza a los lados para las piezas
+            Arrastra el fondo para ver más piezas
           </p>
         )}
       </div>

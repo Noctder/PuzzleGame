@@ -3392,25 +3392,25 @@
 .portrait-pan-hint {
   position: absolute;
   left: 50%;
-  bottom: 0.45rem;
+  bottom: 0.55rem;
   transform: translateX(-50%);
   margin: 0;
-  padding: 0.2rem 0.55rem;
+  padding: 0.35rem 0.75rem;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   letter-spacing: 0.01em;
-  color: rgba(232, 240, 248, 0.88);
-  background: rgba(8, 18, 32, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f0f6fb;
+  background: rgba(8, 18, 32, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   pointer-events: none;
   white-space: nowrap;
   z-index: 2;
-  animation: portrait-hint-fade 4.5s ease forwards;
+  animation: portrait-hint-fade 7s ease forwards;
 }
 
 @keyframes portrait-hint-fade {
   0%,
-  55% {
+  70% {
     opacity: 1;
   }
   100% {

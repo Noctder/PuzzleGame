@@ -181,18 +181,30 @@ export function buildTraySlots(
   room: RoomGeom,
   layout: PortraitLayout,
   draggingGroupId: number | null,
+  trayOrder: number[] = [],
+  /** Si true, el grupo cuenta como bandeja aunque esté cerca del armado */
+  isTrayGroup: (groupId: number) => boolean = () => false,
 ): Map<number, { x: number; y: number }> {
-  const free = pieces
-    .filter((p) => !p.locked && !isNearAssembly(p, room) && p.groupId !== draggingGroupId)
-    .sort((a, b) => a.id - b.id)
+  const free = pieces.filter((p) => {
+    if (p.locked || p.groupId === draggingGroupId) return false
+    if (isTrayGroup(p.groupId)) return true
+    return !isNearAssembly(p, room)
+  })
 
   const seen = new Set<number>()
   const leaders: PieceState[] = []
-  for (const p of free) {
+  for (const p of free.sort((a, b) => a.id - b.id)) {
     if (seen.has(p.groupId)) continue
     seen.add(p.groupId)
     leaders.push(p)
   }
+
+  const orderIndex = new Map(trayOrder.map((g, i) => [g, i]))
+  leaders.sort((a, b) => {
+    const ia = orderIndex.has(a.groupId) ? orderIndex.get(a.groupId)! : 10_000 + a.id
+    const ib = orderIndex.has(b.groupId) ? orderIndex.get(b.groupId)! : 10_000 + b.id
+    return ia - ib
+  })
 
   const slots = new Map<number, { x: number; y: number }>()
   const offsetX = (layout.cellW - layout.trayPieceW) / 2
@@ -211,6 +223,32 @@ export function buildTraySlots(
     }
   })
   return slots
+}
+
+/** Inicializa / completa el orden de la bandeja (groupIds). */
+export function ensureTrayOrder(
+  pieces: PieceState[],
+  room: RoomGeom,
+  prev: number[],
+  isTrayGroup: (groupId: number) => boolean = () => false,
+): number[] {
+  const freeGroups: number[] = []
+  const seen = new Set<number>()
+  for (const p of pieces) {
+    if (p.locked) continue
+    if (!isTrayGroup(p.groupId) && isNearAssembly(p, room)) continue
+    if (seen.has(p.groupId)) continue
+    seen.add(p.groupId)
+    freeGroups.push(p.groupId)
+  }
+  const kept = prev.filter((g) => seen.has(g))
+  const missing = freeGroups.filter((g) => !kept.includes(g)).sort((a, b) => a - b)
+  return [...kept, ...missing]
+}
+
+/** Mueve un grupo al final de la bandeja (al devolver una pieza). */
+export function moveGroupToTrayEnd(order: number[], groupId: number): number[] {
+  return [...order.filter((g) => g !== groupId), groupId]
 }
 
 /** Aparca piezas libres en bandejas laterales del tablero compartido (para PC). */

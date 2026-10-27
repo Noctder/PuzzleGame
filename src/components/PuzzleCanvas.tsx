@@ -5,7 +5,9 @@ import { buildEdgeGrid } from '../puzzle/edges'
 import {
   buildTraySlots,
   computePortraitLayout,
+  ensureTrayOrder,
   isNearAssembly,
+  moveGroupToTrayEnd,
   parkGroupOnSide,
   pointInRect,
   sharedToView,
@@ -51,6 +53,9 @@ type DragState = {
   origins: Map<number, { x: number; y: number }>
   /** En portrait: offsets en coords de vista */
   viewMode: boolean
+  /** Posición de dibujo en vista (sigue el dedo, también sobre la bandeja) */
+  viewX?: number
+  viewY?: number
 }
 
 export function PuzzleCanvas({
@@ -89,9 +94,31 @@ export function PuzzleCanvas({
   const lastTapRef = useRef<{ id: number; time: number } | null>(null)
   const lastDragSyncRef = useRef(0)
   const traySlotsRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const trayOrderRef = useRef<number[]>([])
+  /** Grupos que el jugador devolvió a la bandeja (evita que isNearAssembly los deje en el tablero) */
+  const trayForcedRef = useRef<Set<number>>(new Set())
+  const lastViewPosRef = useRef<{ x: number; y: number } | null>(null)
   const layoutRef = useRef<PortraitLayout | null>(null)
 
   piecesRef.current = pieces
+
+  // Orden de bandeja al (re)iniciar puzzle
+  useEffect(() => {
+    trayForcedRef.current = new Set()
+    trayOrderRef.current = ensureTrayOrder(
+      clampPiecesToBoard(normalizePieces(room.pieces), room),
+      room,
+      [],
+    )
+    // room geom se lee fresco al cambiar seed/imagen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.seed, room.imageId, room.cols, room.rows])
+
+  function isInTrayVisual(piece: PieceState) {
+    if (piece.locked) return false
+    if (trayForcedRef.current.has(piece.groupId)) return true
+    return !isNearAssembly(piece, room)
+  }
 
   const portraitLayout = useMemo(() => {
     if (!isPortraitMobile) return null
@@ -270,7 +297,21 @@ export function PuzzleCanvas({
       ctx.fillText('Piezas', layout.trayX, layout.trayY - 10)
 
       const dragId = dragRef.current?.groupId ?? null
-      const slots = buildTraySlots(piecesRef.current, room, layout, dragId)
+      const isTrayGroup = (g: number) => trayForcedRef.current.has(g)
+      trayOrderRef.current = ensureTrayOrder(
+        piecesRef.current,
+        room,
+        trayOrderRef.current,
+        isTrayGroup,
+      )
+      const slots = buildTraySlots(
+        piecesRef.current,
+        room,
+        layout,
+        dragId,
+        trayOrderRef.current,
+        isTrayGroup,
+      )
       traySlotsRef.current = slots
 
       drawPieces(ctx, layout, slots)
@@ -327,8 +368,23 @@ export function PuzzleCanvas({
         let pad = bmp.pad
 
         if (layout && slots) {
-          const dragging = dragRef.current?.groupId === piece.groupId
-          if (dragging || isNearAssembly(piece, room)) {
+          const drag = dragRef.current
+          const dragging = drag?.groupId === piece.groupId
+          if (dragging && drag && drag.viewX != null && drag.viewY != null) {
+            // Seguir el dedo (también dentro de la bandeja)
+            dx = drag.viewX
+            dy = drag.viewY
+            const overTray = dy + layout.pieceH * 0.25 >= layout.trayY - 6
+            if (overTray) {
+              pw = layout.trayPieceW
+              ph = layout.trayPieceH
+              pad = bmp.pad * layout.trayScale
+            } else {
+              pw = layout.pieceW
+              ph = layout.pieceH
+              pad = bmp.pad * layout.scale
+            }
+          } else if (dragging || (!isInTrayVisual(piece) && isNearAssembly(piece, room))) {
             const v = sharedToView(piece.x, piece.y, layout)
             dx = v.x
             dy = v.y
@@ -446,7 +502,8 @@ export function PuzzleCanvas({
       const piece = piecesRef.current.find((p) => p.id === id)
       if (!piece || piece.locked) continue
       if (piece.heldBy && piece.heldBy !== localPlayerId) continue
-      if (isNearAssembly(piece, room) || piece.groupId === dragId) continue
+      if (piece.groupId === dragId) continue
+      if (!isInTrayVisual(piece)) continue
       const slot = slots.get(piece.id)
       if (!slot) continue
       if (pointInRect(vx, vy, slot.x, slot.y, layout.trayPieceW, layout.trayPieceH)) return piece
@@ -521,7 +578,7 @@ export function PuzzleCanvas({
     let origins = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
 
     if (viewMode && layout) {
-      const inTray = !isNearAssembly(hit, room)
+      const inTray = isInTrayVisual(hit)
       let dispX = hit.x
       let dispY = hit.y
       if (inTray) {
@@ -530,22 +587,21 @@ export function PuzzleCanvas({
           dispX = slot.x
           dispY = slot.y
         }
-        // Desde bandeja: mapear el punto de agarre al tablero (escala de armado)
+        grabOffsetX = vp.x - dispX
+        grabOffsetY = vp.y - dispY
+        // Al salir de la bandeja, el grupo deja de estar “forzado” ahí
+        trayForcedRef.current.delete(hit.groupId)
         const sharedHit = viewToShared(dispX, dispY, layout)
-        const dx = sharedHit.x - hit.x
-        const dy = sharedHit.y - hit.y
+        const dx0 = sharedHit.x - hit.x
+        const dy0 = sharedHit.y - hit.y
         const moved = claimed.map((p) =>
-          p.groupId === hit.groupId ? { ...p, x: p.x + dx, y: p.y + dy } : p,
+          p.groupId === hit.groupId ? { ...p, x: p.x + dx0, y: p.y + dy0 } : p,
         )
         piecesRef.current = moved
         setPieces(moved)
         origins = new Map(
           moved.filter((p) => p.groupId === hit.groupId).map((p) => [p.id, { x: p.x, y: p.y }]),
         )
-        const movedHit = moved.find((p) => p.id === hit.id)!
-        const boardDisp = sharedToView(movedHit.x, movedHit.y, layout)
-        grabOffsetX = vp.x - boardDisp.x
-        grabOffsetY = vp.y - boardDisp.y
       } else {
         const v = sharedToView(hit.x, hit.y, layout)
         grabOffsetX = vp.x - v.x
@@ -563,7 +619,10 @@ export function PuzzleCanvas({
       grabOffsetY,
       origins,
       viewMode,
+      viewX: viewMode ? vp.x - grabOffsetX : undefined,
+      viewY: viewMode ? vp.y - grabOffsetY : undefined,
     }
+    lastViewPosRef.current = vp
     canvasRef.current?.setPointerCapture(e.pointerId)
   }
 
@@ -571,6 +630,7 @@ export function PuzzleCanvas({
     const drag = dragRef.current
     const layout = layoutRef.current
     const vp = getViewPoint(e)
+    lastViewPosRef.current = vp
 
     if (!drag) {
       const shared = getSharedPoint(e)
@@ -586,6 +646,8 @@ export function PuzzleCanvas({
     if (drag.viewMode && layout) {
       const newViewX = vp.x - drag.grabOffsetX
       const newViewY = vp.y - drag.grabOffsetY
+      drag.viewX = newViewX
+      drag.viewY = newViewY
       const shared = viewToShared(newViewX, newViewY, layout)
       dx = shared.x - hitOrigin.x
       dy = shared.y - hitOrigin.y
@@ -636,18 +698,24 @@ export function PuzzleCanvas({
 
     let working = piecesRef.current
     const layout = layoutRef.current
+    const ptr = lastViewPosRef.current
 
-    // Si se suelta en la bandeja (portrait), aparcar a un lado en coords compartidas
-    if (drag.viewMode && layout) {
-      const leader = working.find((p) => p.id === drag.hitId)
-      if (leader) {
-        const v = sharedToView(leader.x, leader.y, layout)
-        const inTray = v.y + layout.pieceH * 0.4 >= layout.trayY - 8
-        if (inTray) {
-          working = parkGroupOnSide(working, drag.groupId, room)
-        }
-      }
+    // Devolver a bandeja si el dedo suelta ahí → al final, sin salto raro
+    if (drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12) {
+      working = parkGroupOnSide(working, drag.groupId, room)
+      trayForcedRef.current.add(drag.groupId)
+      trayOrderRef.current = moveGroupToTrayEnd(
+        ensureTrayOrder(working, room, trayOrderRef.current, (g) =>
+          trayForcedRef.current.has(g),
+        ),
+        drag.groupId,
+      )
+      commit(working, false)
+      onReleasePieces(groupIds)
+      return
     }
+
+    trayForcedRef.current.delete(drag.groupId)
 
     const snapped = resolveAfterDrop(
       working,
@@ -660,6 +728,10 @@ export function PuzzleCanvas({
       room.pieceHeight,
     )
     const completed = isPuzzleComplete(snapped.pieces)
+    if (snapped.pieces.some((p) => p.groupId === drag.groupId && p.locked)) {
+      trayOrderRef.current = trayOrderRef.current.filter((g) => g !== drag.groupId)
+      trayForcedRef.current.delete(drag.groupId)
+    }
     commit(snapped.pieces, completed)
     onReleasePieces(groupIds)
   }

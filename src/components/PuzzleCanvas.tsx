@@ -15,7 +15,6 @@ import {
   viewToShared,
   type PortraitLayout,
 } from '../puzzle/portraitLayout'
-import { isInSideTrayZone, reflowFreePiecesToSides } from '../puzzle/trayLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -52,7 +51,12 @@ type DragState = {
   hitId: number
   grabOffsetX: number
   grabOffsetY: number
+  /** Posiciones al iniciar el arrastre (tras teleport móvil, para el delta) */
   origins: Map<number, { x: number; y: number }>
+  /** Posiciones reales de recogida (antes de teleport) — a dónde volver en bandeja */
+  homePositions: Map<number, { x: number; y: number }>
+  /** Se recogió fuera del armado (bandeja lateral / no tablero) */
+  pickedFromTray: boolean
   /** En portrait: offsets en coords de vista */
   viewMode: boolean
   /** Posición de dibujo en vista (sigue el dedo, también sobre la bandeja) */
@@ -575,7 +579,10 @@ export function PuzzleCanvas({
 
     let grabOffsetX = 0
     let grabOffsetY = 0
-    let origins = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
+    // Casa = coords compartidas al recoger (antes de cualquier teleport de móvil)
+    const homePositions = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
+    const pickedFromTray = !isOnAssemblyStrict(active, room)
+    let origins = new Map(homePositions)
 
     if (viewMode && layout) {
       const inTray = isInTrayVisual(active)
@@ -590,6 +597,7 @@ export function PuzzleCanvas({
         grabOffsetX = vp.x - dispX
         grabOffsetY = vp.y - dispY
         trayForcedRef.current.delete(groupId)
+        // Teleport solo para el arrastre visual; homePositions se conserva
         const sharedHit = viewToShared(dispX, dispY, layout)
         const dx0 = sharedHit.x - active.x
         const dy0 = sharedHit.y - active.y
@@ -617,6 +625,8 @@ export function PuzzleCanvas({
       grabOffsetX,
       grabOffsetY,
       origins,
+      homePositions,
+      pickedFromTray,
       viewMode,
       viewX: viewMode ? vp.x - grabOffsetX : undefined,
       viewY: viewMode ? vp.y - grabOffsetY : undefined,
@@ -686,6 +696,14 @@ export function PuzzleCanvas({
     }
   }
 
+  function restoreHome(pieces: PieceState[], drag: DragState): PieceState[] {
+    return pieces.map((p) => {
+      const home = drag.homePositions.get(p.id)
+      if (!home || p.groupId !== drag.groupId || p.locked) return p
+      return { ...p, x: home.x, y: home.y }
+    })
+  }
+
   function endDrag() {
     const drag = dragRef.current
     if (!drag) return
@@ -698,45 +716,32 @@ export function PuzzleCanvas({
     let working = piecesRef.current
     const layout = layoutRef.current
     const ptr = lastViewPosRef.current
+    const leader = working.find((p) => p.id === drag.hitId)
 
-    // Móvil: soltar en bandeja inferior → al final (orden visual local)
+    // Móvil: soltar en bandeja inferior
     const dropInMobileTray =
       drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
 
-    // PC: soltar fuera del armado → volver al sitio de donde se recogió
-    const leader = working.find((p) => p.id === drag.hitId)
+    // PC: fuera del rectángulo de armado (estricto) = bandeja, no snap al tablero
     const dropInPcTray =
-      !drag.viewMode &&
-      leader &&
-      !leader.locked &&
-      isInSideTrayZone(leader.x, leader.y, room)
+      !drag.viewMode && leader && !leader.locked && !isOnAssemblyStrict(leader, room)
 
-    if (dropInPcTray) {
-      // Siempre volver a la posición exacta de donde se recogió (no al final)
-      working = working.map((p) => {
-        const home = drag.origins.get(p.id)
-        if (!home || p.groupId !== drag.groupId || p.locked) return p
-        return { ...p, x: home.x, y: home.y }
-      })
+    if (dropInPcTray || dropInMobileTray) {
+      if (drag.pickedFromTray) {
+        // Volver al sitio exacto de recogida — no reordenar la rejilla del PC
+        working = restoreHome(working, drag)
+      } else {
+        // Se recogió del tablero y se devuelve a bandeja: aparcar solo ese grupo
+        working = parkGroupOnSide(working, drag.groupId, room)
+      }
       trayForcedRef.current.add(drag.groupId)
-      commit(working, false)
-      onReleasePieces(groupIds)
-      return
-    }
-
-    if (dropInMobileTray) {
-      working = parkGroupOnSide(working, drag.groupId, room)
-      trayForcedRef.current.add(drag.groupId)
-      trayOrderRef.current = moveGroupToTrayEnd(
-        ensureTrayOrder(working, room, trayOrderRef.current),
-        drag.groupId,
-      )
-      working = reflowFreePiecesToSides(
-        working,
-        room,
-        trayOrderRef.current,
-        (g) => trayForcedRef.current.has(g),
-      )
+      if (dropInMobileTray) {
+        // Solo orden visual local del móvil; no toca layout compartido del PC
+        trayOrderRef.current = moveGroupToTrayEnd(
+          ensureTrayOrder(working, room, trayOrderRef.current),
+          drag.groupId,
+        )
+      }
       commit(working, false)
       onReleasePieces(groupIds)
       return

@@ -219,12 +219,9 @@ function normalizeViewAspect(aspect: number | undefined) {
 }
 
 /**
- * Maximiza el área de armado según dificultad.
- * Bug anterior: el margen pedía alto de pieza completa y se inflaba sin bajar,
- * dejando el puzzle minúsculo (sobre todo en fácil / fotos verticales).
- *
- * Ahora: bandeja acotada + basada en el lado corto de la pieza (los lados
- * anchos de la pantalla absorben el resto).
+ * Maximiza el área de armado.
+ * Fotos cuadradas (aspect≈1 / rejilla N×N): prioriza una cuadrícula grande y
+ * bandejas laterales finas — evita el “cuadradito” con franjas vacías enormes.
  */
 function computeBoardMetrics(
   cols: number,
@@ -233,24 +230,38 @@ function computeBoardMetrics(
   viewAspect?: number,
 ) {
   const vAspect = normalizeViewAspect(viewAspect)
-  // El lienzo sigue el aspect del viewport: en landscape móvil
-  // llena el ancho y deja de verse como “columna” con bandas vacías.
+  // Lienzo ≈ viewport (landscape ancho) para no letterboxear el canvas en el stage
   const boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
   const boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
   const aspect = normalizeAspect(imageAspect)
   const total = cols * rows
   const wide = boardWidth / boardHeight >= 1.35
-  const boardMin = Math.min(boardWidth, boardHeight)
+  const squarePuzzle = Math.abs(aspect - 1) < 0.12 || cols === rows
 
+  let pieceWidth = 28
+  let pieceHeight = 28
+
+  if (squarePuzzle) {
+    // Pieza maximizada: side = cols*piece ≈ min(boardW - 2*trayX, boardH - 2*trayY)
+    // bandejas mínimas para apilar piezas a los lados (landscape) o arriba/abajo
+    const sideTrayFactor = wide ? 0.72 : 0.55
+    const endTrayFactor = wide ? 0.28 : 0.55
+    // piece ≈ boardH / (rows + 2*endTrayFactor) limitado por ancho
+    const byH = boardHeight / (rows + 2 * endTrayFactor)
+    const byW = boardWidth / (cols + 2 * sideTrayFactor)
+    const piece = Math.max(32, Math.floor(Math.min(byH, byW)))
+    pieceWidth = piece
+    pieceHeight = piece
+    return { boardWidth, boardHeight, pieceWidth, pieceHeight }
+  }
+
+  const boardMin = Math.min(boardWidth, boardHeight)
   const maxTrayRatio =
     total <= 12 ? 0.1 : total <= 24 ? 0.12 : total <= 50 ? 0.14 : total <= 100 ? 0.16 : 0.18
   const maxTray = boardMin * maxTrayRatio
 
-  // Landscape: más margen lateral (piezas) y menos arriba/abajo → piezas más grandes
   let trayX = boardMin * Math.min(wide ? 0.12 : 0.08, maxTrayRatio)
   let trayY = boardMin * Math.min(wide ? 0.05 : 0.08, maxTrayRatio)
-  let pieceWidth = 28
-  let pieceHeight = 28
 
   for (let attempt = 0; attempt < 14; attempt++) {
     const availW = Math.max(240, boardWidth - trayX * 2)

@@ -51,7 +51,7 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
   const waiting = room.players.length < 2 && !room.started
   const boardKey = `${room.seed}-${room.imageId}-${room.cols}x${room.rows}`
 
-  // Al girar / redimensionar, adaptar el tablero al viewport (sin reiniciar)
+  // Al girar / redimensionar / empezar partida, adaptar el tablero al viewport
   useEffect(() => {
     if (waiting) return
     let timer: number | undefined
@@ -67,7 +67,9 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
       window.setTimeout(sync, 120)
       window.setTimeout(sync, 450)
     }
+    // Tras subir foto el aspect inicial suele venir chico: forzar al entrar
     sync()
+    window.setTimeout(sync, 350)
     window.addEventListener('resize', sync)
     window.addEventListener('orientationchange', onOrient)
     window.visualViewport?.addEventListener('resize', sync)

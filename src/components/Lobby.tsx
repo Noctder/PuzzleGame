@@ -84,6 +84,15 @@ export function Lobby({ socket, connected, onJoined, onBack }: Props) {
       return
     }
 
+    // Tras el selector de archivos el viewport suele estar mal (casi cuadrado).
+    // Esperar a que se restablezca antes de medir el aspect del tablero.
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => {
+        window.setTimeout(() => resolve(), 120)
+      })
+    })
+    const viewAspect = getPlayViewAspect()
+
     const timer = withAckTimeout(10000, () => {
       setBusy(false)
       setError('La creación tardó demasiado. Revisa que el servidor esté corriendo.')
@@ -96,7 +105,7 @@ export function Lobby({ socket, connected, onJoined, onBack }: Props) {
         imageId,
         imageUrl,
         imageAspect,
-        viewAspect: getPlayViewAspect(),
+        viewAspect,
         cols: selectedDiff.cols,
         rows: selectedDiff.rows,
       },

@@ -162,9 +162,30 @@ function computeEdgeSlots(
   return slots
 }
 
+function isStrictlyOnBoard(piece: PieceState, room: RoomGeom): boolean {
+  if (piece.locked) return true
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    room.boardWidth,
+    room.boardHeight,
+    room.cols,
+    room.rows,
+    room.pieceWidth,
+    room.pieceHeight,
+  )
+  const m = Math.max(room.pieceWidth, room.pieceHeight) * 0.08
+  const cx = piece.x + room.pieceWidth / 2
+  const cy = piece.y + room.pieceHeight / 2
+  return (
+    cx >= originX - m &&
+    cx <= originX + targetW + m &&
+    cy >= originY - m &&
+    cy <= originY + targetH + m
+  )
+}
+
 /**
- * Reescribe posiciones de piezas libres (no locked / no en armado) en rejilla lateral ordenada.
- * `trayOrder` = groupIds; el final de la lista queda al final de la bandeja.
+ * Reescribe posiciones de piezas libres (no locked / no en armado) en rejilla lateral
+ * sin solapes. `trayOrder` = groupIds; el final de la lista queda al final.
  */
 export function reflowFreePiecesToSides(
   pieces: PieceState[],
@@ -176,8 +197,8 @@ export function reflowFreePiecesToSides(
   const seen = new Set<number>()
   for (const p of pieces) {
     if (p.locked) continue
-    const inTray = isTrayGroup(p.groupId) || isInSideTrayZone(p.x, p.y, room)
-    if (!inTray) continue
+    // Forzadas a bandeja o fuera del armado real (incluye amontonadas a los lados)
+    if (!isTrayGroup(p.groupId) && isStrictlyOnBoard(p, room)) continue
     if (seen.has(p.groupId)) continue
     seen.add(p.groupId)
     freeLeaders.push(p)
@@ -191,19 +212,19 @@ export function reflowFreePiecesToSides(
   })
 
   const slots = computeSideTraySlots(freeLeaders.length, room)
-  const byGroup = new Map<number, { x: number; y: number }>()
+  const byGroup = new Map<number, { dx: number; dy: number }>()
   freeLeaders.forEach((leader, i) => {
     const slot = slots[i] ?? { x: 8, y: 8 }
     byGroup.set(leader.groupId, {
-      x: slot.x - leader.x,
-      y: slot.y - leader.y,
+      dx: slot.x - leader.x,
+      dy: slot.y - leader.y,
     })
   })
 
   return pieces.map((p) => {
     const delta = byGroup.get(p.groupId)
     if (!delta || p.locked) return p
-    return { ...p, x: p.x + delta.x, y: p.y + delta.y }
+    return { ...p, x: p.x + delta.dx, y: p.y + delta.dy }
   })
 }
 

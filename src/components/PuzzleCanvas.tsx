@@ -15,7 +15,7 @@ import {
   viewToShared,
   type PortraitLayout,
 } from '../puzzle/portraitLayout'
-import { isInSideTrayZone } from '../puzzle/trayLayout'
+import { isInSideTrayZone, reflowFreePiecesToSides } from '../puzzle/trayLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -699,11 +699,11 @@ export function PuzzleCanvas({
     const layout = layoutRef.current
     const ptr = lastViewPosRef.current
 
-    // Móvil: soltar en bandeja inferior → al final (orden solo local)
+    // Móvil: soltar en bandeja inferior → al final (orden visual local)
     const dropInMobileTray =
       drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
 
-    // PC: soltar fuera del armado → aparcar esa pieza (sin reordenar toda la bandeja)
+    // PC: soltar fuera del armado → reordenar rejilla lateral sin amontonar
     const leader = working.find((p) => p.id === drag.hitId)
     const dropInPcTray =
       !drag.viewMode &&
@@ -718,7 +718,13 @@ export function PuzzleCanvas({
         ensureTrayOrder(working, room, trayOrderRef.current),
         drag.groupId,
       )
-      // No reflow global: evita que la bandeja del compañero salte
+      // Rejilla lateral sin solapes (PC); en móvil el orden visual de bandeja sigue siendo local
+      working = reflowFreePiecesToSides(
+        working,
+        room,
+        trayOrderRef.current,
+        (g) => trayForcedRef.current.has(g),
+      )
       commit(working, false)
       onReleasePieces(groupIds)
       return

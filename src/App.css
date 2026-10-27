@@ -600,6 +600,12 @@
   background-position: center;
 }
 
+.brand-shell.theme-puzzle {
+  background:
+    linear-gradient(165deg, rgba(12, 28, 48, 0.78), rgba(18, 40, 68, 0.72)),
+    url('/hub/bg.jpg') center / cover no-repeat;
+}
+
 .brand-shell.theme-connect4 {
   background:
     linear-gradient(165deg, rgba(28, 16, 10, 0.78), rgba(18, 28, 42, 0.74)),

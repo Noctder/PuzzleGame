@@ -11,6 +11,8 @@ type Props = {
   room: RoomSnapshot
   localPlayerId: string
   onPiecesChange: (pieces: PieceState[], completed: boolean) => void
+  onClaimPieces: (pieceIds: number[]) => void
+  onReleasePieces: (pieceIds: number[]) => void
   onCursor: (x: number, y: number) => void
   remoteCursor: { x: number; y: number; color: string } | null
   remotePieces?: PieceState[] | null
@@ -38,6 +40,8 @@ export function PuzzleCanvas({
   room,
   localPlayerId,
   onPiecesChange,
+  onClaimPieces,
+  onReleasePieces,
   onCursor,
   remoteCursor,
   remotePieces,
@@ -63,8 +67,12 @@ export function PuzzleCanvas({
   const zOrderRef = useRef<number[]>(room.pieces.map((p) => p.id))
   const suppressRemoteRef = useRef(false)
   const lastTapRef = useRef<{ id: number; time: number } | null>(null)
+  const lastDragSyncRef = useRef(0)
 
   piecesRef.current = pieces
+
+  const playerColor = (playerId: string | null | undefined) =>
+    room.players.find((p) => p.id === playerId)?.color ?? '#fbbf24'
 
   // Encajar TODO el tablero en el área visible (sin recortes ni scroll)
   useEffect(() => {
@@ -91,8 +99,13 @@ export function PuzzleCanvas({
   }, [room.boardWidth, room.boardHeight, ready])
 
   useEffect(() => {
-    if (!remotePieces || suppressRemoteRef.current || dragRef.current) return
-    setPieces(clampPiecesToBoard(normalizePieces(remotePieces), room))
+    if (!remotePieces || suppressRemoteRef.current) return
+    setPieces((local) =>
+      clampPiecesToBoard(
+        mergeRemotePieces(local, normalizePieces(remotePieces), dragRef.current?.groupId ?? null),
+        room,
+      ),
+    )
   }, [remotePieces, room])
 
   // Tras adaptView el servidor manda room nueva: sincronizar piezas/tablero
@@ -193,6 +206,26 @@ export function PuzzleCanvas({
         ctx.rotate((piece.rotation * Math.PI) / 180)
         if (piece.locked) ctx.globalAlpha = 0.98
         ctx.drawImage(bmp.canvas, -room.pieceWidth / 2 - bmp.pad, -room.pieceHeight / 2 - bmp.pad)
+        if (piece.heldBy && !piece.locked) {
+          const color = playerColor(piece.heldBy)
+          ctx.strokeStyle = color
+          ctx.lineWidth = 4
+          ctx.globalAlpha = piece.heldBy === localPlayerId ? 0.95 : 0.85
+          ctx.strokeRect(
+            -room.pieceWidth / 2 - 2,
+            -room.pieceHeight / 2 - 2,
+            room.pieceWidth + 4,
+            room.pieceHeight + 4,
+          )
+          ctx.fillStyle = color
+          ctx.globalAlpha = 0.22
+          ctx.fillRect(
+            -room.pieceWidth / 2,
+            -room.pieceHeight / 2,
+            room.pieceWidth,
+            room.pieceHeight,
+          )
+        }
         ctx.restore()
       }
 
@@ -229,6 +262,8 @@ export function PuzzleCanvas({
       const id = zOrderRef.current[i]
       const piece = piecesRef.current.find((p) => p.id === id)
       if (!piece || piece.locked) continue
+      // Bloqueada por la pareja
+      if (piece.heldBy && piece.heldBy !== localPlayerId) continue
       if (
         x >= piece.x &&
         x <= piece.x + room.pieceWidth &&
@@ -252,12 +287,15 @@ export function PuzzleCanvas({
   }
 
   function commit(next: PieceState[], completed = false) {
-    setPieces(next)
+    const cleared = next.map((p) =>
+      p.heldBy === localPlayerId ? { ...p, heldBy: null } : p,
+    )
+    setPieces(cleared)
     suppressRemoteRef.current = true
-    onPiecesChange(next, completed)
+    onPiecesChange(cleared, completed)
     window.setTimeout(() => {
       suppressRemoteRef.current = false
-    }, 100)
+    }, 280)
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -270,14 +308,29 @@ export function PuzzleCanvas({
     const last = lastTapRef.current
     if (last && last.id === hit.id && now - last.time < 320) {
       lastTapRef.current = null
-      const rotated = rotateGroup(piecesRef.current, hit.groupId)
+      const groupIds = piecesRef.current
+        .filter((p) => p.groupId === hit.groupId)
+        .map((p) => p.id)
+      onClaimPieces(groupIds)
+      const rotated = rotateGroup(piecesRef.current, hit.groupId).map((p) =>
+        p.groupId === hit.groupId ? { ...p, heldBy: localPlayerId } : p,
+      )
       commit(rotated, false)
+      onReleasePieces(groupIds)
       return
     }
     lastTapRef.current = { id: hit.id, time: now }
 
     bringGroupToFront(hit.groupId)
     const group = piecesRef.current.filter((p) => p.groupId === hit.groupId)
+    if (group.some((p) => p.heldBy && p.heldBy !== localPlayerId)) return
+
+    const claimed = piecesRef.current.map((p) =>
+      p.groupId === hit.groupId ? { ...p, heldBy: localPlayerId } : p,
+    )
+    setPieces(claimed)
+    onClaimPieces(group.map((p) => p.id))
+
     dragRef.current = {
       groupId: hit.groupId,
       hitId: hit.id,
@@ -310,18 +363,34 @@ export function PuzzleCanvas({
       if (!origin) return p
       return {
         ...p,
+        heldBy: localPlayerId,
         x: clamp(origin.x + dx, pad, room.boardWidth - room.pieceWidth - pad),
         y: clamp(origin.y + dy, pad, room.boardHeight - room.pieceHeight - pad),
       }
     })
 
     setPieces(next)
+
+    // Sync en vivo para que la pareja vea el movimiento (evita saltos al soltar)
+    const t = performance.now()
+    if (t - lastDragSyncRef.current > 70) {
+      lastDragSyncRef.current = t
+      suppressRemoteRef.current = true
+      onPiecesChange(next, false)
+      window.setTimeout(() => {
+        if (!dragRef.current) suppressRemoteRef.current = false
+      }, 120)
+    }
   }
 
-  function onPointerUp() {
+  function endDrag() {
     const drag = dragRef.current
     if (!drag) return
     dragRef.current = null
+
+    const groupIds = piecesRef.current
+      .filter((p) => p.groupId === drag.groupId)
+      .map((p) => p.id)
 
     const snapped = resolveAfterDrop(
       piecesRef.current,
@@ -335,6 +404,7 @@ export function PuzzleCanvas({
     )
     const completed = isPuzzleComplete(snapped.pieces)
     commit(snapped.pieces, completed)
+    onReleasePieces(groupIds)
   }
 
   const showRotateHint = isPortraitMobile && !allowPortrait
@@ -392,8 +462,8 @@ export function PuzzleCanvas({
           className="puzzle-canvas"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
         />
       </div>
 
@@ -432,7 +502,29 @@ export function PuzzleCanvas({
 }
 
 function normalizePieces(list: PieceState[]): PieceState[] {
-  return list.map((p) => ({ ...p, locked: p.locked ?? false }))
+  return list.map((p) => ({
+    ...p,
+    locked: p.locked ?? false,
+    heldBy: p.heldBy ?? null,
+  }))
+}
+
+/** Mezcla remota sin pisar el grupo que estamos arrastrando ni unlocks viejos. */
+function mergeRemotePieces(
+  local: PieceState[],
+  remote: PieceState[],
+  draggingGroupId: number | null,
+): PieceState[] {
+  const remoteById = new Map(remote.map((p) => [p.id, p]))
+  return local.map((cur) => {
+    const r = remoteById.get(cur.id)
+    if (!r) return cur
+    if (draggingGroupId != null && cur.groupId === draggingGroupId) {
+      return { ...cur, heldBy: cur.heldBy ?? r.heldBy }
+    }
+    if (cur.locked && !r.locked) return cur
+    return r
+  })
 }
 
 function piecePad(room: Pick<RoomSnapshot, 'pieceWidth' | 'pieceHeight'>) {

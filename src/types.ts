@@ -22,6 +22,8 @@ export type PieceState = {
   groupId: number
   /** Pieza ya colocada en su sitio final: no se puede mover */
   locked: boolean
+  /** Jugador que está moviendo la pieza (bloqueo coop) */
+  heldBy?: string | null
 }
 
 export type PlayerInfo = {
@@ -85,6 +87,9 @@ type PuzzleClientToServer = {
     rows: number
   }) => void
   updatePieces: (payload: { pieces: PieceState[]; completed?: boolean }) => void
+  /** Reserva un grupo de piezas mientras se arrastran */
+  claimPieces: (payload: { pieceIds: number[] }) => void
+  releasePieces: (payload: { pieceIds: number[] }) => void
   cursorMove: (payload: { x: number; y: number }) => void
   /** Reajusta el tablero al aspect del viewport (p. ej. al girar el celular). */
   adaptView: (payload: { viewAspect: number }) => void

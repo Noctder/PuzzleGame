@@ -136,13 +136,12 @@ export function defaultPreloadedSelection(): SelectedPuzzleImage {
 export async function resolveSelectedImage(
   selection: SelectedPuzzleImage,
 ): Promise<{ imageId: string; imageUrl: string; imageAspect: number }> {
+  // Tablero siempre cuadrado: uploads se recortan; precargas se cropean al dibujar.
   if (selection.kind === 'preloaded') {
-    const { measureImageUrl } = await import('../utils/prepareImage')
-    const size = await measureImageUrl(selection.url)
     return {
       imageId: selection.id,
       imageUrl: selection.url,
-      imageAspect: size.width / size.height,
+      imageAspect: 1,
     }
   }
   const { prepareAndUpload } = await import('../utils/prepareImage')
@@ -150,6 +149,6 @@ export async function resolveSelectedImage(
   return {
     imageId: uploaded.id,
     imageUrl: uploaded.url,
-    imageAspect: uploaded.width / uploaded.height,
+    imageAspect: 1,
   }
 }

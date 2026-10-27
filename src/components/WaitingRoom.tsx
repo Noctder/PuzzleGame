@@ -9,7 +9,7 @@ type Props = {
   hint: string
   actions?: ReactNode
   onBack?: () => void
-  theme?: MiniKind
+  theme?: MiniKind | 'puzzle'
 }
 
 export function WaitingRoom({

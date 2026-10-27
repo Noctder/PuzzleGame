@@ -41,11 +41,16 @@ async function loadImageElement(file: File): Promise<{ image: HTMLImageElement; 
   }
 }
 
-function fitWithin(w: number, h: number, maxEdge: number) {
-  const scale = Math.min(1, maxEdge / Math.max(w, h))
+/** Recorte centrado a cuadrado + escala (tablero/piezas cuadrados). */
+function squareFit(w: number, h: number, maxEdge: number) {
+  const side = Math.min(w, h)
+  const size = Math.max(1, Math.round(Math.min(side, maxEdge)))
   return {
-    width: Math.max(1, Math.round(w * scale)),
-    height: Math.max(1, Math.round(h * scale)),
+    sx: Math.floor((w - side) / 2),
+    sy: Math.floor((h - side) / 2),
+    sw: side,
+    sh: side,
+    size,
   }
 }
 
@@ -54,13 +59,17 @@ async function renderJpeg(
   maxEdge: number,
   quality: number,
 ): Promise<Blob> {
-  const { width, height } = fitWithin(source.naturalWidth, source.naturalHeight, maxEdge)
+  const { sx, sy, sw, sh, size } = squareFit(
+    source.naturalWidth,
+    source.naturalHeight,
+    maxEdge,
+  )
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  canvas.width = size
+  canvas.height = size
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('No se pudo procesar la imagen.')
-  ctx.drawImage(source, 0, 0, width, height)
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, size, size)
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(

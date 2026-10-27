@@ -118,6 +118,7 @@ export function Lobby({ socket, connected, onJoined, onBack }: Props) {
       status={connected ? 'En línea' : 'Conectando…'}
       statusOn={connected}
       stageClassName="brand-stage-card brand-stage-lobby"
+      theme="puzzle"
     >
       <div className="shell-card lobby-card">
         <div className="lobby-header">

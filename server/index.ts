@@ -188,6 +188,7 @@ function scatterPieces(
         rotation: Math.floor(rand() * 4) * 90,
         groupId: id,
         locked: false,
+        heldBy: null,
       })
     }
   }
@@ -200,12 +201,12 @@ function clamp(v: number, min: number, max: number) {
 }
 
 function isValidGrid(cols: number, rows: number) {
-  return cols >= 2 && rows >= 2 && cols <= 16 && rows <= 12 && cols * rows <= 160
+  return cols >= 2 && rows >= 2 && cols <= 16 && rows <= 16 && cols * rows <= 160
 }
 
 function normalizeAspect(aspect: number | undefined) {
   if (!aspect || !Number.isFinite(aspect) || aspect <= 0.2 || aspect > 5) {
-    return 3 / 2
+    return 1
   }
   return aspect
 }
@@ -1354,12 +1355,63 @@ io.on('connection', (socket) => {
     io.to(currentRoomId).emit('roomUpdated', publicRoom(room))
   })
 
+  socket.on('claimPieces', (payload) => {
+    if (!currentRoomId || !currentPlayerId) return
+    const room = rooms.get(currentRoomId)
+    if (!room || !payload?.pieceIds?.length) return
+    const ids = new Set(payload.pieceIds)
+    const blocked = room.pieces.some(
+      (p) => ids.has(p.id) && ((p.heldBy && p.heldBy !== currentPlayerId) || p.locked),
+    )
+    if (blocked) return
+    room.pieces = room.pieces.map((p) =>
+      ids.has(p.id) ? { ...p, heldBy: currentPlayerId } : p,
+    )
+    io.to(currentRoomId).emit('piecesUpdated', {
+      pieces: room.pieces,
+      completed: room.completed,
+      fromId: currentPlayerId,
+    })
+  })
+
+  socket.on('releasePieces', (payload) => {
+    if (!currentRoomId || !currentPlayerId) return
+    const room = rooms.get(currentRoomId)
+    if (!room) return
+    const ids = new Set(payload?.pieceIds ?? [])
+    room.pieces = room.pieces.map((p) =>
+      p.heldBy === currentPlayerId && (ids.size === 0 || ids.has(p.id))
+        ? { ...p, heldBy: null }
+        : p,
+    )
+    io.to(currentRoomId).emit('piecesUpdated', {
+      pieces: room.pieces,
+      completed: room.completed,
+      fromId: currentPlayerId,
+    })
+  })
+
   socket.on('updatePieces', (payload) => {
     if (!currentRoomId || !currentPlayerId) return
     const room = rooms.get(currentRoomId)
     if (!room) return
 
-    room.pieces = payload.pieces
+    const incoming = payload.pieces ?? []
+    const byIncoming = new Map(incoming.map((p) => [p.id, p]))
+    room.pieces = room.pieces.map((prev) => {
+      const next = byIncoming.get(prev.id)
+      // No pisar piezas que otro jugador tiene agarradas
+      if (prev.heldBy && prev.heldBy !== currentPlayerId) return prev
+      if (!next) return { ...prev, heldBy: prev.heldBy === currentPlayerId ? null : prev.heldBy }
+      return {
+        ...next,
+        heldBy: next.locked ? null : prev.heldBy === currentPlayerId ? prev.heldBy : (next.heldBy ?? null),
+      }
+    })
+    // Piezas nuevas del payload (por si cambia el layout)
+    for (const p of incoming) {
+      if (!room.pieces.some((x) => x.id === p.id)) room.pieces.push(p)
+    }
     if (payload.completed) room.completed = true
 
     socket.to(currentRoomId).emit('piecesUpdated', {
@@ -1405,6 +1457,11 @@ io.on('connection', (socket) => {
 
     room.sockets.delete(socket.id)
     room.players = room.players.filter((p) => p.id !== currentPlayerId)
+    if (currentPlayerId) {
+      room.pieces = room.pieces.map((p) =>
+        p.heldBy === currentPlayerId ? { ...p, heldBy: null } : p,
+      )
+    }
 
     if (room.players.length === 0) {
       releaseRoomImage(room)

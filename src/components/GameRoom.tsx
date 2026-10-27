@@ -84,6 +84,14 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
     socket.emit('updatePieces', { pieces, completed })
   }
 
+  function emitClaim(pieceIds: number[]) {
+    socket.emit('claimPieces', { pieceIds })
+  }
+
+  function emitRelease(pieceIds: number[]) {
+    socket.emit('releasePieces', { pieceIds })
+  }
+
   function emitCursor(x: number, y: number) {
     const now = performance.now()
     if (now - cursorThrottle.current < 40) return
@@ -96,6 +104,7 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
       <WaitingRoom
         roomId={room.roomId}
         onBack={onLeave}
+        theme="puzzle"
         hint={`Hola ${playerName}. Cuando tu pareja entre con el código, el puzzle arranca solo.`}
         actions={
           room.hostId === socket.id ? (
@@ -115,6 +124,8 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
         room={room}
         localPlayerId={socket.id ?? ''}
         onPiecesChange={emitPieces}
+        onClaimPieces={emitClaim}
+        onReleasePieces={emitRelease}
         onCursor={emitCursor}
         remoteCursor={remoteCursor}
         remotePieces={remotePieces}

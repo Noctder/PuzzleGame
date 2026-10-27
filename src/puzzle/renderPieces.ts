@@ -26,8 +26,14 @@ export function generatePieceBitmaps(
   edgeGrid: PieceEdges[][],
 ): PieceBitmap[] {
   const pad = piecePad(pieceWidth, pieceHeight)
-  const srcW = image.naturalWidth / cols
-  const srcH = image.naturalHeight / rows
+  // Recorte centrado a cuadrado para que precargas y fotos queden bien
+  const iw = image.naturalWidth
+  const ih = image.naturalHeight
+  const side = Math.min(iw, ih)
+  const originX = (iw - side) / 2
+  const originY = (ih - side) / 2
+  const srcW = side / cols
+  const srcH = side / rows
   const bitmaps: PieceBitmap[] = []
 
   for (let row = 0; row < rows; row++) {
@@ -49,8 +55,8 @@ export function generatePieceBitmaps(
       const overY = (pad / pieceHeight) * srcH
       ctx.drawImage(
         image,
-        col * srcW - overX,
-        row * srcH - overY,
+        originX + col * srcW - overX,
+        originY + row * srcH - overY,
         srcW + overX * 2,
         srcH + overY * 2,
         0,

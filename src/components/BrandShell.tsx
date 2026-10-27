@@ -9,8 +9,8 @@ type Props = {
   statusOn?: boolean
   foot?: string | null
   stageClassName?: string
-  /** Fondo temático del minijuego (lobby / espera) */
-  theme?: MiniKind
+  /** Fondo temático del minijuego (lobby / espera). Incluye puzzle (no es MiniKind). */
+  theme?: MiniKind | 'puzzle'
 }
 
 /**

@@ -150,7 +150,7 @@ export function viewToShared(x: number, y: number, layout: PortraitLayout) {
   }
 }
 
-/** ¿La pieza está (o va) en la zona de armado del tablero compartido? */
+/** Margen amplio: útil para “¿está cerca del tablero?”. */
 export function isNearAssembly(
   piece: PieceState,
   room: RoomGeom,
@@ -176,20 +176,40 @@ export function isNearAssembly(
   )
 }
 
+/** Centro dentro del rectángulo de armado (casi sin margen): realmente en el tablero. */
+export function isOnAssemblyStrict(piece: PieceState, room: RoomGeom): boolean {
+  if (piece.locked) return true
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    room.boardWidth,
+    room.boardHeight,
+    room.cols,
+    room.rows,
+    room.pieceWidth,
+    room.pieceHeight,
+  )
+  const m = Math.max(room.pieceWidth, room.pieceHeight) * 0.08
+  const cx = piece.x + room.pieceWidth / 2
+  const cy = piece.y + room.pieceHeight / 2
+  return (
+    cx >= originX - m &&
+    cx <= originX + targetW + m &&
+    cy >= originY - m &&
+    cy <= originY + targetH + m
+  )
+}
+
+/**
+ * Huecos de bandeja estables: reserva sitio aunque la pieza esté agarrada
+ * (así la bandeja del compañero no “salta” al tomar una pieza).
+ */
 export function buildTraySlots(
   pieces: PieceState[],
   room: RoomGeom,
   layout: PortraitLayout,
-  draggingGroupId: number | null,
   trayOrder: number[] = [],
-  /** Si true, el grupo cuenta como bandeja aunque esté cerca del armado */
-  isTrayGroup: (groupId: number) => boolean = () => false,
 ): Map<number, { x: number; y: number }> {
-  const free = pieces.filter((p) => {
-    if (p.locked || p.groupId === draggingGroupId) return false
-    if (isTrayGroup(p.groupId)) return true
-    return !isNearAssembly(p, room)
-  })
+  // Todas las no fijadas y que no estén realmente sobre el armado
+  const free = pieces.filter((p) => !p.locked && !isOnAssemblyStrict(p, room))
 
   const seen = new Set<number>()
   const leaders: PieceState[] = []
@@ -213,30 +233,34 @@ export function buildTraySlots(
   leaders.forEach((leader, index) => {
     const col = index % layout.trayCols
     const row = Math.floor(index / layout.trayCols)
-    const x = layout.trayX + col * layout.cellW + offsetX
-    const y = layout.trayY + row * layout.cellH + offsetY
+    const baseX = layout.trayX + col * layout.cellW + offsetX
+    const baseY = layout.trayY + row * layout.cellH + offsetY
+    // Solo el líder en la celda (grupos grandes se dibujan en tablero al arrastrar)
+    slots.set(leader.id, { x: baseX, y: baseY })
     for (const p of free) {
-      if (p.groupId !== leader.groupId) continue
-      const dx = (p.x - leader.x) * layout.trayScale
-      const dy = (p.y - leader.y) * layout.trayScale
-      slots.set(p.id, { x: x + dx, y: y + dy })
+      if (p.groupId !== leader.groupId || p.id === leader.id) continue
+      // Miembros conectados: offset relativo pequeño; si están lejos, misma celda
+      const dist = Math.hypot(p.x - leader.x, p.y - leader.y)
+      const lim = Math.max(room.pieceWidth, room.pieceHeight) * 1.6
+      if (dist <= lim) {
+        slots.set(p.id, {
+          x: baseX + (p.x - leader.x) * layout.trayScale,
+          y: baseY + (p.y - leader.y) * layout.trayScale,
+        })
+      } else {
+        slots.set(p.id, { x: baseX, y: baseY })
+      }
     }
   })
   return slots
 }
 
 /** Inicializa / completa el orden de la bandeja (groupIds). */
-export function ensureTrayOrder(
-  pieces: PieceState[],
-  room: RoomGeom,
-  prev: number[],
-  isTrayGroup: (groupId: number) => boolean = () => false,
-): number[] {
+export function ensureTrayOrder(pieces: PieceState[], room: RoomGeom, prev: number[]): number[] {
   const freeGroups: number[] = []
   const seen = new Set<number>()
   for (const p of pieces) {
-    if (p.locked) continue
-    if (!isTrayGroup(p.groupId) && isNearAssembly(p, room)) continue
+    if (p.locked || isOnAssemblyStrict(p, room)) continue
     if (seen.has(p.groupId)) continue
     seen.add(p.groupId)
     freeGroups.push(p.groupId)
@@ -244,6 +268,49 @@ export function ensureTrayOrder(
   const kept = prev.filter((g) => seen.has(g))
   const missing = freeGroups.filter((g) => !kept.includes(g)).sort((a, b) => a - b)
   return [...kept, ...missing]
+}
+
+/**
+ * Si un groupId juntó piezas lejanas (bug / snap), separa las no conectadas.
+ * Devuelve piezas + ids del grupo realmente agarrado.
+ */
+export function isolateConnectedGroup(
+  pieces: PieceState[],
+  hitId: number,
+  pieceWidth: number,
+  pieceHeight: number,
+): { pieces: PieceState[]; groupIds: number[]; groupId: number } {
+  const hit = pieces.find((p) => p.id === hitId)
+  if (!hit) return { pieces, groupIds: [], groupId: -1 }
+
+  const members = pieces.filter((p) => p.groupId === hit.groupId)
+  const lim = Math.max(pieceWidth, pieceHeight) * 1.55
+  const connected = new Set<number>([hit.id])
+  const queue = [hit.id]
+  while (queue.length) {
+    const id = queue.pop()!
+    const a = members.find((p) => p.id === id)
+    if (!a) continue
+    for (const b of members) {
+      if (connected.has(b.id)) continue
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= lim) {
+        connected.add(b.id)
+        queue.push(b.id)
+      }
+    }
+  }
+
+  const next = pieces.map((p) => {
+    if (p.groupId !== hit.groupId) return p
+    if (connected.has(p.id)) return p
+    return { ...p, groupId: p.id, heldBy: null }
+  })
+
+  return {
+    pieces: next,
+    groupIds: [...connected],
+    groupId: hit.groupId,
+  }
 }
 
 /** Mueve un grupo al final de la bandeja (al devolver una pieza). */

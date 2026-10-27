@@ -6,7 +6,8 @@ import {
   buildTraySlots,
   computePortraitLayout,
   ensureTrayOrder,
-  isNearAssembly,
+  isolateConnectedGroup,
+  isOnAssemblyStrict,
   moveGroupToTrayEnd,
   parkGroupOnSide,
   pointInRect,
@@ -14,7 +15,7 @@ import {
   viewToShared,
   type PortraitLayout,
 } from '../puzzle/portraitLayout'
-import { isInSideTrayZone, reflowFreePiecesToSides } from '../puzzle/trayLayout'
+import { isInSideTrayZone } from '../puzzle/trayLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -103,7 +104,7 @@ export function PuzzleCanvas({
 
   piecesRef.current = pieces
 
-  // Orden de bandeja al (re)iniciar puzzle
+  // Orden de bandeja al (re)iniciar puzzle (solo local — no se sincroniza)
   useEffect(() => {
     trayForcedRef.current = new Set()
     trayOrderRef.current = ensureTrayOrder(
@@ -111,14 +112,14 @@ export function PuzzleCanvas({
       room,
       [],
     )
-    // room geom se lee fresco al cambiar seed/imagen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.seed, room.imageId, room.cols, room.rows])
 
+  /** En bandeja móvil: no fijada y no realmente encima del armado. */
   function isInTrayVisual(piece: PieceState) {
     if (piece.locked) return false
     if (trayForcedRef.current.has(piece.groupId)) return true
-    return !isNearAssembly(piece, room)
+    return !isOnAssemblyStrict(piece, room)
   }
 
   const portraitLayout = useMemo(() => {
@@ -297,22 +298,8 @@ export function PuzzleCanvas({
       ctx.font = '600 11px system-ui, sans-serif'
       ctx.fillText('Piezas', layout.trayX, layout.trayY - 10)
 
-      const dragId = dragRef.current?.groupId ?? null
-      const isTrayGroup = (g: number) => trayForcedRef.current.has(g)
-      trayOrderRef.current = ensureTrayOrder(
-        piecesRef.current,
-        room,
-        trayOrderRef.current,
-        isTrayGroup,
-      )
-      const slots = buildTraySlots(
-        piecesRef.current,
-        room,
-        layout,
-        dragId,
-        trayOrderRef.current,
-        isTrayGroup,
-      )
+      trayOrderRef.current = ensureTrayOrder(piecesRef.current, room, trayOrderRef.current)
+      const slots = buildTraySlots(piecesRef.current, room, layout, trayOrderRef.current)
       traySlotsRef.current = slots
 
       drawPieces(ctx, layout, slots)
@@ -371,8 +358,8 @@ export function PuzzleCanvas({
         if (layout && slots) {
           const drag = dragRef.current
           const dragging = drag?.groupId === piece.groupId
+          const heldByOther = Boolean(piece.heldBy && piece.heldBy !== localPlayerId)
           if (dragging && drag && drag.viewX != null && drag.viewY != null) {
-            // Seguir el dedo (también dentro de la bandeja)
             dx = drag.viewX
             dy = drag.viewY
             const overTray = dy + layout.pieceH * 0.25 >= layout.trayY - 6
@@ -385,7 +372,8 @@ export function PuzzleCanvas({
               ph = layout.pieceH
               pad = bmp.pad * layout.scale
             }
-          } else if (dragging || (!isInTrayVisual(piece) && isNearAssembly(piece, room))) {
+          } else if (heldByOther || isOnAssemblyStrict(piece, room)) {
+            // Pareja arrastrando o pieza ya en el armado → coords compartidas
             const v = sharedToView(piece.x, piece.y, layout)
             dx = v.x
             dy = v.y
@@ -408,6 +396,7 @@ export function PuzzleCanvas({
         ctx.rotate((piece.rotation * Math.PI) / 180)
         if (piece.locked) ctx.globalAlpha = 0.98
         ctx.drawImage(bmp.canvas, -pw / 2 - pad, -ph / 2 - pad, pw + pad * 2, ph + pad * 2)
+        // Solo iluminar la pieza (grupo) que alguien está agarrando de verdad
         if (piece.heldBy && !piece.locked) {
           const color = playerColor(piece.heldBy)
           ctx.strokeStyle = color
@@ -495,15 +484,13 @@ export function PuzzleCanvas({
     const layout = layoutRef.current
     if (!layout) return null
     const slots = traySlotsRef.current
-    const dragId = dragRef.current?.groupId ?? null
 
-    // Primero bandeja
+    // Primero bandeja (huecos reservados; no las que la pareja está moviendo en tablero)
     for (let i = zOrderRef.current.length - 1; i >= 0; i--) {
       const id = zOrderRef.current[i]
       const piece = piecesRef.current.find((p) => p.id === id)
       if (!piece || piece.locked) continue
       if (piece.heldBy && piece.heldBy !== localPlayerId) continue
-      if (piece.groupId === dragId) continue
       if (!isInTrayVisual(piece)) continue
       const slot = slots.get(piece.id)
       if (!slot) continue
@@ -547,16 +534,27 @@ export function PuzzleCanvas({
     const hit = viewMode ? hitTestPortrait(vp.x, vp.y) : hitTestShared(vp.x, vp.y)
     if (!hit) return
 
+    // Separar grupos “fantasma” (piezas lejanas con el mismo groupId)
+    const isolated = isolateConnectedGroup(
+      piecesRef.current,
+      hit.id,
+      room.pieceWidth,
+      room.pieceHeight,
+    )
+    piecesRef.current = isolated.pieces
+    setPieces(isolated.pieces)
+    const active = isolated.pieces.find((p) => p.id === hit.id)
+    if (!active) return
+    const groupId = active.groupId
+    const groupIds = isolated.groupIds
+
     const now = Date.now()
     const last = lastTapRef.current
     if (last && last.id === hit.id && now - last.time < 320) {
       lastTapRef.current = null
-      const groupIds = piecesRef.current
-        .filter((p) => p.groupId === hit.groupId)
-        .map((p) => p.id)
       onClaimPieces(groupIds)
-      const rotated = rotateGroup(piecesRef.current, hit.groupId).map((p) =>
-        p.groupId === hit.groupId ? { ...p, heldBy: localPlayerId } : p,
+      const rotated = rotateGroup(isolated.pieces, groupId).map((p) =>
+        groupIds.includes(p.id) ? { ...p, heldBy: localPlayerId } : p,
       )
       commit(rotated, false)
       onReleasePieces(groupIds)
@@ -564,57 +562,57 @@ export function PuzzleCanvas({
     }
     lastTapRef.current = { id: hit.id, time: now }
 
-    bringGroupToFront(hit.groupId)
-    const group = piecesRef.current.filter((p) => p.groupId === hit.groupId)
+    bringGroupToFront(groupId)
+    const group = isolated.pieces.filter((p) => groupIds.includes(p.id))
     if (group.some((p) => p.heldBy && p.heldBy !== localPlayerId)) return
 
-    const claimed = piecesRef.current.map((p) =>
-      p.groupId === hit.groupId ? { ...p, heldBy: localPlayerId } : p,
+    const claimed = isolated.pieces.map((p) =>
+      groupIds.includes(p.id) ? { ...p, heldBy: localPlayerId } : { ...p, heldBy: p.heldBy === localPlayerId ? null : p.heldBy },
     )
     setPieces(claimed)
-    onClaimPieces(group.map((p) => p.id))
+    piecesRef.current = claimed
+    onClaimPieces(groupIds)
 
     let grabOffsetX = 0
     let grabOffsetY = 0
     let origins = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
 
     if (viewMode && layout) {
-      const inTray = isInTrayVisual(hit)
-      let dispX = hit.x
-      let dispY = hit.y
+      const inTray = isInTrayVisual(active)
+      let dispX = active.x
+      let dispY = active.y
       if (inTray) {
-        const slot = traySlotsRef.current.get(hit.id)
+        const slot = traySlotsRef.current.get(active.id)
         if (slot) {
           dispX = slot.x
           dispY = slot.y
         }
         grabOffsetX = vp.x - dispX
         grabOffsetY = vp.y - dispY
-        // Al salir de la bandeja, el grupo deja de estar “forzado” ahí
-        trayForcedRef.current.delete(hit.groupId)
+        trayForcedRef.current.delete(groupId)
         const sharedHit = viewToShared(dispX, dispY, layout)
-        const dx0 = sharedHit.x - hit.x
-        const dy0 = sharedHit.y - hit.y
+        const dx0 = sharedHit.x - active.x
+        const dy0 = sharedHit.y - active.y
         const moved = claimed.map((p) =>
-          p.groupId === hit.groupId ? { ...p, x: p.x + dx0, y: p.y + dy0 } : p,
+          groupIds.includes(p.id) ? { ...p, x: p.x + dx0, y: p.y + dy0 } : p,
         )
         piecesRef.current = moved
         setPieces(moved)
         origins = new Map(
-          moved.filter((p) => p.groupId === hit.groupId).map((p) => [p.id, { x: p.x, y: p.y }]),
+          moved.filter((p) => groupIds.includes(p.id)).map((p) => [p.id, { x: p.x, y: p.y }]),
         )
       } else {
-        const v = sharedToView(hit.x, hit.y, layout)
+        const v = sharedToView(active.x, active.y, layout)
         grabOffsetX = vp.x - v.x
         grabOffsetY = vp.y - v.y
       }
     } else {
-      grabOffsetX = vp.x - hit.x
-      grabOffsetY = vp.y - hit.y
+      grabOffsetX = vp.x - active.x
+      grabOffsetY = vp.y - active.y
     }
 
     dragRef.current = {
-      groupId: hit.groupId,
+      groupId,
       hitId: hit.id,
       grabOffsetX,
       grabOffsetY,
@@ -701,13 +699,11 @@ export function PuzzleCanvas({
     const layout = layoutRef.current
     const ptr = lastViewPosRef.current
 
-    const isTrayGroup = (g: number) => trayForcedRef.current.has(g)
-
-    // Móvil: soltar en bandeja inferior → al final
+    // Móvil: soltar en bandeja inferior → al final (orden solo local)
     const dropInMobileTray =
       drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
 
-    // PC / landscape: soltar fuera del armado (lados) → rejilla lateral al final
+    // PC: soltar fuera del armado → aparcar esa pieza (sin reordenar toda la bandeja)
     const leader = working.find((p) => p.id === drag.hitId)
     const dropInPcTray =
       !drag.viewMode &&
@@ -719,15 +715,10 @@ export function PuzzleCanvas({
       working = parkGroupOnSide(working, drag.groupId, room)
       trayForcedRef.current.add(drag.groupId)
       trayOrderRef.current = moveGroupToTrayEnd(
-        ensureTrayOrder(working, room, trayOrderRef.current, isTrayGroup),
+        ensureTrayOrder(working, room, trayOrderRef.current),
         drag.groupId,
       )
-      working = reflowFreePiecesToSides(
-        working,
-        room,
-        trayOrderRef.current,
-        (g) => trayForcedRef.current.has(g),
-      )
+      // No reflow global: evita que la bandeja del compañero salte
       commit(working, false)
       onReleasePieces(groupIds)
       return

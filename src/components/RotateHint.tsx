@@ -9,10 +9,10 @@ export function RotateHint({ onContinue }: Props) {
         <div className="rotate-hint-icon" aria-hidden>
           <span className="rotate-phone" />
         </div>
-        <h2 id="rotate-title">Mejor en horizontal</h2>
+        <h2 id="rotate-title">¿Horizontal o vertical?</h2>
         <p>
-          En horizontal ves el tablero completo. En vertical puedes jugar igual: amplíamos el
-          lienzo y deslizas a los lados para alcanzar las piezas.
+          En horizontal las piezas quedan a los lados. En vertical el tablero va arriba y las
+          piezas abajo, aprovechando toda la pantalla.
         </p>
         <button type="button" className="ghost rotate-hint-skip" onClick={onContinue}>
           Seguir en vertical

@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOrientation } from '../hooks/useOrientation'
 import type { PieceState, RoomSnapshot } from '../types'
 import { buildEdgeGrid } from '../puzzle/edges'
+import {
+  buildTraySlots,
+  computePortraitLayout,
+  isNearAssembly,
+  parkGroupOnSide,
+  pointInRect,
+  sharedToView,
+  viewToShared,
+  type PortraitLayout,
+} from '../puzzle/portraitLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -39,6 +49,8 @@ type DragState = {
   grabOffsetX: number
   grabOffsetY: number
   origins: Map<number, { x: number; y: number }>
+  /** En portrait: offsets en coords de vista */
+  viewMode: boolean
 }
 
 export function PuzzleCanvas({
@@ -65,10 +77,9 @@ export function PuzzleCanvas({
   const [elapsed, setElapsed] = useState(0)
   const [changeRequestId, setChangeRequestId] = useState(0)
   const [allowPortrait, setAllowPortrait] = useState(false)
+  const [viewSize, setViewSize] = useState({ w: 360, h: 640 })
   const { orientation, isPortraitMobile } = useOrientation()
   const dragRef = useRef<DragState | null>(null)
-  const panRef = useRef<{ startX: number; scroll0: number } | null>(null)
-  const panSettledRef = useRef(false)
   const piecesRef = useRef(pieces)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const timerRef = useRef<HTMLSpanElement>(null)
@@ -77,51 +88,43 @@ export function PuzzleCanvas({
   const suppressRemoteRef = useRef(false)
   const lastTapRef = useRef<{ id: number; time: number } | null>(null)
   const lastDragSyncRef = useRef(0)
+  const traySlotsRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const layoutRef = useRef<PortraitLayout | null>(null)
 
   piecesRef.current = pieces
+
+  const portraitLayout = useMemo(() => {
+    if (!isPortraitMobile) return null
+    return computePortraitLayout(viewSize.w, viewSize.h, room)
+  }, [isPortraitMobile, viewSize.w, viewSize.h, room])
+
+  layoutRef.current = portraitLayout
 
   const playerColor = (playerId: string | null | undefined) =>
     room.players.find((p) => p.id === playerId)?.color ?? '#fbbf24'
 
-  // PC/tablet: contain. Móvil vertical: llenar el alto + pan (las piezas están a los lados).
-  // La geometría compartida NO cambia — solo el zoom/pan local.
+  // PC: contain del tablero compartido. Móvil vertical: canvas = pantalla (layout local).
   useEffect(() => {
     const stage = stageRef.current
     const canvas = canvasRef.current
     if (!stage || !canvas) return
 
-    panSettledRef.current = false
     const fit = () => {
       const rect = stage.getBoundingClientRect()
       if (rect.width < 2 || rect.height < 2) return
-      const contain = Math.min(rect.width / room.boardWidth, rect.height / room.boardHeight)
-      // Portrait: llenar alto sin tope artificial (antes contain*2.8 dejaba franjas)
-      const scale = isPortraitMobile
-        ? Math.max(contain, (rect.height * 0.995) / room.boardHeight)
-        : contain
-      const w = Math.floor(room.boardWidth * scale)
-      const h = Math.floor(room.boardHeight * scale)
-      canvas.style.width = `${w}px`
-      canvas.style.height = `${h}px`
-      if (isPortraitMobile && w > rect.width + 4) {
-        // Solo la 1ª vez: bandeja izquierda con piezas (no el centro vacío)
-        if (!panSettledRef.current) {
-          const { originX } = getBoardOrigin(
-            room.boardWidth,
-            room.boardHeight,
-            room.cols,
-            room.rows,
-            room.pieceWidth,
-            room.pieceHeight,
-          )
-          const originPx = originX * (w / room.boardWidth)
-          stage.scrollLeft = Math.max(0, originPx - rect.width * 0.55)
-          panSettledRef.current = true
-        }
-      } else {
+      if (isPortraitMobile) {
+        const w = Math.floor(rect.width)
+        const h = Math.floor(rect.height)
+        setViewSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+        canvas.style.width = '100%'
+        canvas.style.height = '100%'
         stage.scrollLeft = 0
-        panSettledRef.current = false
+        return
       }
+      const scale = Math.min(rect.width / room.boardWidth, rect.height / room.boardHeight)
+      canvas.style.width = `${Math.floor(room.boardWidth * scale)}px`
+      canvas.style.height = `${Math.floor(room.boardHeight * scale)}px`
+      stage.scrollLeft = 0
     }
 
     fit()
@@ -132,16 +135,7 @@ export function PuzzleCanvas({
       ro.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [
-    room.boardWidth,
-    room.boardHeight,
-    room.cols,
-    room.rows,
-    room.pieceWidth,
-    room.pieceHeight,
-    ready,
-    isPortraitMobile,
-  ])
+  }, [room.boardWidth, room.boardHeight, ready, isPortraitMobile])
 
   useEffect(() => {
     if (!remotePieces || suppressRemoteRef.current) return
@@ -153,12 +147,10 @@ export function PuzzleCanvas({
     )
   }, [remotePieces, room])
 
-  // Tras adaptView el servidor manda room nueva: sincronizar piezas/tablero
   useEffect(() => {
     if (dragRef.current) return
     setPieces(clampPiecesToBoard(normalizePieces(room.pieces), room))
-    // Solo cuando cambia la geometría del tablero (giro / redimensionar)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- room.pieces se lee al cambiar métricas
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on board metrics
   }, [room.boardWidth, room.boardHeight, room.pieceWidth, room.pieceHeight])
 
   useEffect(() => {
@@ -184,7 +176,6 @@ export function PuzzleCanvas({
     }
   }, [room.imageUrl, room.cols, room.rows, room.seed, room.pieceWidth, room.pieceHeight])
 
-  // Actualizar el cronómetro por DOM (sin setState) para no reflowear el tablero cada segundo
   useEffect(() => {
     if (room.completed) {
       setElapsed(elapsedRef.current)
@@ -208,22 +199,20 @@ export function PuzzleCanvas({
     let raf = 0
 
     const draw = () => {
-      ctx.clearRect(0, 0, room.boardWidth, room.boardHeight)
+      const layout = layoutRef.current
+      if (isPortraitMobile && layout) {
+        drawPortrait(ctx, layout)
+      } else {
+        drawLandscape(ctx)
+      }
+      raf = requestAnimationFrame(draw)
+    }
 
+    const drawLandscape = (ctx: CanvasRenderingContext2D) => {
+      ctx.clearRect(0, 0, room.boardWidth, room.boardHeight)
       ctx.fillStyle = '#3d6ea8'
       ctx.fillRect(0, 0, room.boardWidth, room.boardHeight)
-      ctx.fillStyle = 'rgba(255,255,255,0.035)'
-      for (let i = 0; i < 48; i++) {
-        ctx.beginPath()
-        ctx.arc(
-          (i * 97) % room.boardWidth,
-          (i * 53) % room.boardHeight,
-          36 + (i % 6) * 7,
-          0,
-          Math.PI * 2,
-        )
-        ctx.fill()
-      }
+      paintBubbles(ctx, room.boardWidth, room.boardHeight)
 
       const { originX, originY, targetW, targetH } = getBoardOrigin(
         room.boardWidth,
@@ -233,11 +222,7 @@ export function PuzzleCanvas({
         room.pieceWidth,
         room.pieceHeight,
       )
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)'
-      ctx.setLineDash([8, 8])
-      ctx.lineWidth = 2
-      ctx.strokeRect(originX, originY, targetW, targetH)
-      ctx.setLineDash([])
+      strokeAssembly(ctx, originX, originY, targetW, targetH)
 
       if (showPreview && imageRef.current) {
         ctx.save()
@@ -246,8 +231,81 @@ export function PuzzleCanvas({
         ctx.restore()
       }
 
+      drawPieces(ctx, null, null)
+      drawRemoteCursor(ctx, null)
+    }
+
+    const drawPortrait = (ctx: CanvasRenderingContext2D, layout: PortraitLayout) => {
+      ctx.clearRect(0, 0, layout.viewW, layout.viewH)
+
+      // Fondo general
+      ctx.fillStyle = '#1c3352'
+      ctx.fillRect(0, 0, layout.viewW, layout.viewH)
+
+      // Zona tablero (arriba)
+      ctx.fillStyle = '#3d6ea8'
+      ctx.fillRect(0, 0, layout.viewW, layout.trayY - 4)
+      paintBubbles(ctx, layout.viewW, layout.trayY - 4)
+
+      strokeAssembly(ctx, layout.ax, layout.ay, layout.aw, layout.ah)
+
+      if (showPreview && imageRef.current) {
+        ctx.save()
+        ctx.globalAlpha = 0.3
+        ctx.drawImage(imageRef.current, layout.ax, layout.ay, layout.aw, layout.ah)
+        ctx.restore()
+      }
+
+      // Bandeja
+      ctx.fillStyle = 'rgba(10, 22, 40, 0.55)'
+      ctx.fillRect(0, layout.trayY - 4, layout.viewW, layout.viewH - layout.trayY + 4)
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(12, layout.trayY - 4)
+      ctx.lineTo(layout.viewW - 12, layout.trayY - 4)
+      ctx.stroke()
+      ctx.fillStyle = 'rgba(200, 220, 235, 0.55)'
+      ctx.font = '600 11px system-ui, sans-serif'
+      ctx.fillText('Piezas', layout.trayX, layout.trayY - 10)
+
+      const dragId = dragRef.current?.groupId ?? null
+      const slots = buildTraySlots(piecesRef.current, room, layout, dragId)
+      traySlotsRef.current = slots
+
+      drawPieces(ctx, layout, slots)
+      drawRemoteCursor(ctx, layout)
+    }
+
+    const paintBubbles = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.035)'
+      for (let i = 0; i < 48; i++) {
+        ctx.beginPath()
+        ctx.arc((i * 97) % w, (i * 53) % h, 36 + (i % 6) * 7, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
+    const strokeAssembly = (
+      ctx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+    ) => {
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)'
+      ctx.setLineDash([8, 8])
+      ctx.lineWidth = 2
+      ctx.strokeRect(x, y, w, h)
+      ctx.setLineDash([])
+    }
+
+    const drawPieces = (
+      ctx: CanvasRenderingContext2D,
+      layout: PortraitLayout | null,
+      slots: Map<number, { x: number; y: number }> | null,
+    ) => {
       const byId = new Map(bitmaps.map((b) => [b.id, b]))
-      // Dibujar fijas primero (abajo), luego libres
       const ordered = [...zOrderRef.current].sort((a, b) => {
         const pa = piecesRef.current.find((p) => p.id === a)
         const pb = piecesRef.current.find((p) => p.id === b)
@@ -261,68 +319,105 @@ export function PuzzleCanvas({
         const piece = piecesRef.current.find((p) => p.id === id)
         const bmp = byId.get(id)
         if (!piece || !bmp) continue
+
+        let dx = piece.x
+        let dy = piece.y
+        let pw = room.pieceWidth
+        let ph = room.pieceHeight
+        let pad = bmp.pad
+
+        if (layout && slots) {
+          const dragging = dragRef.current?.groupId === piece.groupId
+          if (dragging || isNearAssembly(piece, room)) {
+            const v = sharedToView(piece.x, piece.y, layout)
+            dx = v.x
+            dy = v.y
+          } else {
+            const slot = slots.get(piece.id)
+            if (!slot) continue
+            dx = slot.x
+            dy = slot.y
+          }
+          pw = layout.pieceW
+          ph = layout.pieceH
+          pad = bmp.pad * layout.scale
+        }
+
         ctx.save()
-        ctx.translate(piece.x + room.pieceWidth / 2, piece.y + room.pieceHeight / 2)
+        ctx.translate(dx + pw / 2, dy + ph / 2)
         ctx.rotate((piece.rotation * Math.PI) / 180)
         if (piece.locked) ctx.globalAlpha = 0.98
-        ctx.drawImage(bmp.canvas, -room.pieceWidth / 2 - bmp.pad, -room.pieceHeight / 2 - bmp.pad)
+        ctx.drawImage(bmp.canvas, -pw / 2 - pad, -ph / 2 - pad, pw + pad * 2, ph + pad * 2)
         if (piece.heldBy && !piece.locked) {
           const color = playerColor(piece.heldBy)
           ctx.strokeStyle = color
-          ctx.lineWidth = 4
+          ctx.lineWidth = layout ? 3 : 4
           ctx.globalAlpha = piece.heldBy === localPlayerId ? 0.95 : 0.85
-          ctx.strokeRect(
-            -room.pieceWidth / 2 - 2,
-            -room.pieceHeight / 2 - 2,
-            room.pieceWidth + 4,
-            room.pieceHeight + 4,
-          )
+          ctx.strokeRect(-pw / 2 - 2, -ph / 2 - 2, pw + 4, ph + 4)
           ctx.fillStyle = color
           ctx.globalAlpha = 0.22
-          ctx.fillRect(
-            -room.pieceWidth / 2,
-            -room.pieceHeight / 2,
-            room.pieceWidth,
-            room.pieceHeight,
-          )
+          ctx.fillRect(-pw / 2, -ph / 2, pw, ph)
         }
         ctx.restore()
       }
+    }
 
-      if (remoteCursor) {
-        ctx.save()
-        ctx.fillStyle = remoteCursor.color
-        ctx.beginPath()
-        ctx.arc(remoteCursor.x, remoteCursor.y, 9, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.strokeStyle = '#fff'
-        ctx.lineWidth = 2
-        ctx.stroke()
-        ctx.restore()
+    const drawRemoteCursor = (
+      ctx: CanvasRenderingContext2D,
+      layout: PortraitLayout | null,
+    ) => {
+      if (!remoteCursor) return
+      let x = remoteCursor.x
+      let y = remoteCursor.y
+      if (layout) {
+        const v = sharedToView(x, y, layout)
+        x = v.x
+        y = v.y
+        if (y > layout.trayY) return
       }
-
-      raf = requestAnimationFrame(draw)
+      ctx.save()
+      ctx.fillStyle = remoteCursor.color
+      ctx.beginPath()
+      ctx.arc(x, y, layout ? 7 : 9, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.restore()
     }
 
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [ready, bitmaps, room, showPreview, remoteCursor])
+  }, [ready, bitmaps, room, showPreview, remoteCursor, isPortraitMobile, portraitLayout])
 
-  function getLocalPoint(e: React.PointerEvent<HTMLCanvasElement>) {
+  function getViewPoint(e: React.PointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current!
     const rect = canvas.getBoundingClientRect()
+    const layout = layoutRef.current
+    if (isPortraitMobile && layout) {
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * layout.viewW,
+        y: ((e.clientY - rect.top) / rect.height) * layout.viewH,
+      }
+    }
     return {
       x: ((e.clientX - rect.left) / rect.width) * room.boardWidth,
       y: ((e.clientY - rect.top) / rect.height) * room.boardHeight,
     }
   }
 
-  function hitTest(x: number, y: number): PieceState | null {
+  function getSharedPoint(e: React.PointerEvent<HTMLCanvasElement>) {
+    const vp = getViewPoint(e)
+    const layout = layoutRef.current
+    if (isPortraitMobile && layout) return viewToShared(vp.x, vp.y, layout)
+    return vp
+  }
+
+  function hitTestShared(x: number, y: number): PieceState | null {
     for (let i = zOrderRef.current.length - 1; i >= 0; i--) {
       const id = zOrderRef.current[i]
       const piece = piecesRef.current.find((p) => p.id === id)
       if (!piece || piece.locked) continue
-      // Bloqueada por la pareja
       if (piece.heldBy && piece.heldBy !== localPlayerId) continue
       if (
         x >= piece.x &&
@@ -336,6 +431,29 @@ export function PuzzleCanvas({
     return null
   }
 
+  function hitTestPortrait(vx: number, vy: number): PieceState | null {
+    const layout = layoutRef.current
+    if (!layout) return null
+    const slots = traySlotsRef.current
+    const dragId = dragRef.current?.groupId ?? null
+
+    // Primero bandeja
+    for (let i = zOrderRef.current.length - 1; i >= 0; i--) {
+      const id = zOrderRef.current[i]
+      const piece = piecesRef.current.find((p) => p.id === id)
+      if (!piece || piece.locked) continue
+      if (piece.heldBy && piece.heldBy !== localPlayerId) continue
+      if (isNearAssembly(piece, room) || piece.groupId === dragId) continue
+      const slot = slots.get(piece.id)
+      if (!slot) continue
+      if (pointInRect(vx, vy, slot.x, slot.y, layout.pieceW, layout.pieceH)) return piece
+    }
+
+    // Luego tablero (coords compartidas)
+    const shared = viewToShared(vx, vy, layout)
+    return hitTestShared(shared.x, shared.y)
+  }
+
   function bringGroupToFront(groupId: number) {
     const groupIds = new Set(
       piecesRef.current.filter((p) => p.groupId === groupId).map((p) => p.id),
@@ -347,10 +465,12 @@ export function PuzzleCanvas({
   }
 
   function commit(next: PieceState[], completed = false) {
-    const cleared = next.map((p) =>
+    const clamped = clampPiecesToBoard(next, room)
+    piecesRef.current = clamped
+    setPieces(clamped)
+    const cleared = clamped.map((p) =>
       p.heldBy === localPlayerId ? { ...p, heldBy: null } : p,
     )
-    setPieces(cleared)
     suppressRemoteRef.current = true
     onPiecesChange(cleared, completed)
     window.setTimeout(() => {
@@ -359,18 +479,12 @@ export function PuzzleCanvas({
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!ready) return
-    const pt = getLocalPoint(e)
-    const hit = room.completed ? null : hitTest(pt.x, pt.y)
-
-    // Hueco vacío en móvil: pan horizontal (el canvas bloquea el scroll nativo)
-    if (!hit) {
-      if (isPortraitMobile && stageRef.current) {
-        panRef.current = { startX: e.clientX, scroll0: stageRef.current.scrollLeft }
-        e.currentTarget.setPointerCapture(e.pointerId)
-      }
-      return
-    }
+    if (room.completed || !ready) return
+    const layout = layoutRef.current
+    const viewMode = Boolean(isPortraitMobile && layout)
+    const vp = getViewPoint(e)
+    const hit = viewMode ? hitTestPortrait(vp.x, vp.y) : hitTestShared(vp.x, vp.y)
+    if (!hit) return
 
     const now = Date.now()
     const last = lastTapRef.current
@@ -399,46 +513,85 @@ export function PuzzleCanvas({
     setPieces(claimed)
     onClaimPieces(group.map((p) => p.id))
 
-    panRef.current = null
+    let grabOffsetX = 0
+    let grabOffsetY = 0
+    let origins = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
+
+    if (viewMode && layout) {
+      const inTray = !isNearAssembly(hit, room)
+      let dispX = hit.x
+      let dispY = hit.y
+      if (inTray) {
+        const slot = traySlotsRef.current.get(hit.id)
+        if (slot) {
+          dispX = slot.x
+          dispY = slot.y
+        }
+        // Al empezar desde bandeja, teletransportar el grupo a coords de vista→compartidas
+        const sharedHit = viewToShared(dispX, dispY, layout)
+        const dx = sharedHit.x - hit.x
+        const dy = sharedHit.y - hit.y
+        const moved = claimed.map((p) =>
+          p.groupId === hit.groupId ? { ...p, x: p.x + dx, y: p.y + dy } : p,
+        )
+        piecesRef.current = moved
+        setPieces(moved)
+        origins = new Map(
+          moved.filter((p) => p.groupId === hit.groupId).map((p) => [p.id, { x: p.x, y: p.y }]),
+        )
+        grabOffsetX = vp.x - dispX
+        grabOffsetY = vp.y - dispY
+      } else {
+        const v = sharedToView(hit.x, hit.y, layout)
+        grabOffsetX = vp.x - v.x
+        grabOffsetY = vp.y - v.y
+      }
+    } else {
+      grabOffsetX = vp.x - hit.x
+      grabOffsetY = vp.y - hit.y
+    }
+
     dragRef.current = {
       groupId: hit.groupId,
       hitId: hit.id,
-      grabOffsetX: pt.x - hit.x,
-      grabOffsetY: pt.y - hit.y,
-      origins: new Map(group.map((p) => [p.id, { x: p.x, y: p.y }])),
+      grabOffsetX,
+      grabOffsetY,
+      origins,
+      viewMode,
     }
     canvasRef.current?.setPointerCapture(e.pointerId)
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    const pan = panRef.current
-    if (pan && stageRef.current) {
-      stageRef.current.scrollLeft = pan.scroll0 - (e.clientX - pan.startX)
-      return
-    }
-
-    const pt = getLocalPoint(e)
-    onCursor(pt.x, pt.y)
-
     const drag = dragRef.current
-    if (!drag) return
+    const layout = layoutRef.current
+    const vp = getViewPoint(e)
 
-    // Al arrastrar cerca del borde, seguir el pan
-    if (isPortraitMobile && stageRef.current) {
-      const stage = stageRef.current
-      const sr = stage.getBoundingClientRect()
-      const edge = 44
-      if (e.clientX < sr.left + edge) stage.scrollLeft -= 18
-      else if (e.clientX > sr.right - edge) stage.scrollLeft += 18
+    if (!drag) {
+      const shared = getSharedPoint(e)
+      onCursor(shared.x, shared.y)
+      return
     }
 
     const hitOrigin = drag.origins.get(drag.hitId)
     if (!hitOrigin) return
 
-    const newHitX = pt.x - drag.grabOffsetX
-    const newHitY = pt.y - drag.grabOffsetY
-    const dx = newHitX - hitOrigin.x
-    const dy = newHitY - hitOrigin.y
+    let dx: number
+    let dy: number
+    if (drag.viewMode && layout) {
+      const newViewX = vp.x - drag.grabOffsetX
+      const newViewY = vp.y - drag.grabOffsetY
+      const shared = viewToShared(newViewX, newViewY, layout)
+      dx = shared.x - hitOrigin.x
+      dy = shared.y - hitOrigin.y
+      onCursor(shared.x, shared.y)
+    } else {
+      const newHitX = vp.x - drag.grabOffsetX
+      const newHitY = vp.y - drag.grabOffsetY
+      dx = newHitX - hitOrigin.x
+      dy = newHitY - hitOrigin.y
+      onCursor(newHitX, newHitY)
+    }
 
     const pad = piecePad(room)
     const next = piecesRef.current.map((p) => {
@@ -454,8 +607,8 @@ export function PuzzleCanvas({
     })
 
     setPieces(next)
+    piecesRef.current = next
 
-    // Sync en vivo para que la pareja vea el movimiento (evita saltos al soltar)
     const t = performance.now()
     if (t - lastDragSyncRef.current > 70) {
       lastDragSyncRef.current = t
@@ -468,11 +621,6 @@ export function PuzzleCanvas({
   }
 
   function endDrag() {
-    if (panRef.current) {
-      panRef.current = null
-      return
-    }
-
     const drag = dragRef.current
     if (!drag) return
     dragRef.current = null
@@ -481,8 +629,23 @@ export function PuzzleCanvas({
       .filter((p) => p.groupId === drag.groupId)
       .map((p) => p.id)
 
+    let working = piecesRef.current
+    const layout = layoutRef.current
+
+    // Si se suelta en la bandeja (portrait), aparcar a un lado en coords compartidas
+    if (drag.viewMode && layout) {
+      const leader = working.find((p) => p.id === drag.hitId)
+      if (leader) {
+        const v = sharedToView(leader.x, leader.y, layout)
+        const inTray = v.y + layout.pieceH * 0.35 >= layout.trayY - 8
+        if (inTray) {
+          working = parkGroupOnSide(working, drag.groupId, room)
+        }
+      }
+    }
+
     const snapped = resolveAfterDrop(
-      piecesRef.current,
+      working,
       drag.groupId,
       room.cols,
       room.rows,
@@ -498,10 +661,12 @@ export function PuzzleCanvas({
 
   const showRotateHint = isPortraitMobile && !allowPortrait
 
-  // Si giran a horizontal, resetear el “seguir en vertical” para la próxima
   useEffect(() => {
     if (orientation === 'landscape') setAllowPortrait(false)
   }, [orientation])
+
+  const canvasW = isPortraitMobile && portraitLayout ? portraitLayout.viewW : room.boardWidth
+  const canvasH = isPortraitMobile && portraitLayout ? portraitLayout.viewH : room.boardHeight
 
   return (
     <div
@@ -545,25 +710,17 @@ export function PuzzleCanvas({
 
       {!ready && <div className="loading">Preparando piezas…</div>}
 
-      <div
-        className={`canvas-stage ${isPortraitMobile ? 'is-portrait-pan' : ''}`}
-        ref={stageRef}
-      >
+      <div className={`canvas-stage ${isPortraitMobile ? 'is-portrait-stack' : ''}`} ref={stageRef}>
         <canvas
           ref={canvasRef}
-          width={room.boardWidth}
-          height={room.boardHeight}
+          width={canvasW}
+          height={canvasH}
           className="puzzle-canvas"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         />
-        {isPortraitMobile && (
-          <p className="portrait-pan-hint" aria-hidden>
-            Arrastra el fondo para ver más piezas
-          </p>
-        )}
       </div>
 
       {showRotateHint && <RotateHint onContinue={() => setAllowPortrait(true)} />}
@@ -608,7 +765,6 @@ function normalizePieces(list: PieceState[]): PieceState[] {
   }))
 }
 
-/** Mezcla remota sin pisar el grupo que estamos arrastrando ni unlocks viejos. */
 function mergeRemotePieces(
   local: PieceState[],
   remote: PieceState[],

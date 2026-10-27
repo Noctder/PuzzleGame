@@ -69,6 +69,8 @@ export function PuzzleCanvas({
   const dragRef = useRef<DragState | null>(null)
   const piecesRef = useRef(pieces)
   const imageRef = useRef<HTMLImageElement | null>(null)
+  const timerRef = useRef<HTMLSpanElement>(null)
+  const elapsedRef = useRef(0)
   const zOrderRef = useRef<number[]>(room.pieces.map((p) => p.id))
   const suppressRemoteRef = useRef(false)
   const lastTapRef = useRef<{ id: number; time: number } | null>(null)
@@ -144,9 +146,20 @@ export function PuzzleCanvas({
     }
   }, [room.imageUrl, room.cols, room.rows, room.seed, room.pieceWidth, room.pieceHeight])
 
+  // Actualizar el cronómetro por DOM (sin setState) para no reflowear el tablero cada segundo
   useEffect(() => {
-    if (room.completed) return
-    const t = window.setInterval(() => setElapsed((e) => e + 1), 1000)
+    if (room.completed) {
+      setElapsed(elapsedRef.current)
+      return
+    }
+    const startedAt = Date.now() - elapsedRef.current * 1000
+    const tick = () => {
+      const total = Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+      elapsedRef.current = total
+      if (timerRef.current) timerRef.current.textContent = formatTime(total)
+    }
+    tick()
+    const t = window.setInterval(tick, 1000)
     return () => clearInterval(t)
   }, [room.completed])
 
@@ -438,7 +451,9 @@ export function PuzzleCanvas({
             onLeave={onLeave}
             changeRequestId={changeRequestId}
           />
-          <span className="timer">{formatTime(elapsed)}</span>
+          <span className="timer" ref={timerRef}>
+            {formatTime(elapsedRef.current)}
+          </span>
           <span className="timer subtle">
             {room.cols}×{room.rows}
           </span>
@@ -562,5 +577,5 @@ function clamp(v: number, min: number, max: number) {
 function formatTime(total: number) {
   const m = Math.floor(total / 60)
   const s = total % 60
-  return `${m}:${s.toString().padStart(2, '0')}`
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }

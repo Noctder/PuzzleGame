@@ -55,14 +55,20 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
   useEffect(() => {
     if (waiting) return
     let timer: number | undefined
+    let lastSent = 0
     const sync = () => {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
-        socket.emit('adaptView', { viewAspect: getPlayViewAspect() })
-      }, 200)
+        const viewAspect = getPlayViewAspect()
+        // Evitar reflows por microcambios (barra del navegador / visualViewport)
+        if (Math.abs(viewAspect - lastSent) < 0.06 && lastSent > 0) return
+        lastSent = viewAspect
+        socket.emit('adaptView', { viewAspect })
+      }, 280)
     }
     const onOrient = () => {
       // iOS/Android reportan tamaño viejo al instante; reintentar
+      lastSent = 0
       sync()
       window.setTimeout(sync, 120)
       window.setTimeout(sync, 450)
@@ -72,12 +78,10 @@ export function GameRoom({ socket, initialRoom, playerName, onLeave }: Props) {
     window.setTimeout(sync, 350)
     window.addEventListener('resize', sync)
     window.addEventListener('orientationchange', onOrient)
-    window.visualViewport?.addEventListener('resize', sync)
     return () => {
       window.clearTimeout(timer)
       window.removeEventListener('resize', sync)
       window.removeEventListener('orientationchange', onOrient)
-      window.visualViewport?.removeEventListener('resize', sync)
     }
   }, [socket, waiting])
 

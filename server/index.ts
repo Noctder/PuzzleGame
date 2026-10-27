@@ -145,32 +145,18 @@ function scatterPieces(
   const rightMinX = originX + targetW + gap
 
   const wide = boardWidth / boardHeight >= 1.35
-  const tall = boardHeight / boardWidth >= 1.12
-  // Landscape: lados. Portrait: bandeja inferior (tablero arriba).
+  // Priorizar franjas laterales en landscape (PC / móvil horizontal)
   const sideBands: Band[] = [
     { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: maxY },
     { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: maxY },
   ]
-  const bottomBand: Band = {
-    x0: minX,
-    x1: maxX,
-    y0: Math.max(minY, bottomMinY),
-    y1: maxY,
-  }
-  const topBand: Band = {
-    x0: minX,
-    x1: maxX,
-    y0: minY,
-    y1: Math.min(maxY, topMaxY),
-  }
-  const edgeBands: Band[] = [topBand, bottomBand]
-  const bands: Band[] = (
-    tall
-      ? [bottomBand, ...sideBands, topBand]
-      : wide
-        ? [...sideBands, ...edgeBands]
-        : [...edgeBands, ...sideBands]
-  ).filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
+  const edgeBands: Band[] = [
+    { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
+    { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
+  ]
+  const bands: Band[] = (wide ? [...sideBands, ...edgeBands] : [...edgeBands, ...sideBands]).filter(
+    (b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2,
+  )
 
   // Si el puzzle es muy grande y no hay franjas, usar esquinas fuera del centro
   const fallbackBands: Band[] = [
@@ -182,8 +168,6 @@ function scatterPieces(
 
   const pool = bands.length > 0 ? bands : fallbackBands
   const preferredSides = sideBands.filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
-  const preferredBottom =
-    bottomBand.x1 > bottomBand.x0 + 2 && bottomBand.y1 > bottomBand.y0 + 2 ? [bottomBand] : []
 
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
@@ -192,9 +176,8 @@ function scatterPieces(
       let y = minY
 
       if (pool.length > 0) {
-        const useBottom = tall && preferredBottom.length > 0 && rand() < 0.82
-        const useSide = !tall && wide && preferredSides.length > 0 && rand() < 0.75
-        const bandList = useBottom ? preferredBottom : useSide ? preferredSides : pool
+        const useSide = wide && preferredSides.length > 0 && rand() < 0.75
+        const bandList = useSide ? preferredSides : pool
         const band = bandList[Math.floor(rand() * bandList.length)]
         x = band.x0 + rand() * (band.x1 - band.x0)
         y = band.y0 + rand() * (band.y1 - band.y0)
@@ -236,13 +219,14 @@ function normalizeViewAspect(aspect: number | undefined) {
   if (!aspect || !Number.isFinite(aspect) || aspect < 0.45 || aspect > 3.2) {
     return 16 / 9
   }
-  return aspect
+  // Tablero compartido SIEMPRE apaisado: si un móvil en vertical manda aspect < 1,
+  // no convertir el puzzle en columna (rompe la vista del compañero en PC).
+  return Math.max(aspect, 1.35)
 }
 
 /**
- * Maximiza el área de armado.
- * Fotos cuadradas (aspect≈1 / rejilla N×N): prioriza una cuadrícula grande y
- * bandejas laterales finas — evita el “cuadradito” con franjas vacías enormes.
+ * Maximiza el área de armado en lienzo apaisado (PC + móvil horizontal).
+ * Fotos cuadradas: rejilla grande con bandejas laterales.
  */
 function computeBoardMetrics(
   cols: number,
@@ -251,33 +235,23 @@ function computeBoardMetrics(
   viewAspect?: number,
 ) {
   const vAspect = normalizeViewAspect(viewAspect)
-  const portrait = vAspect < 1
-  // Lienzo ≈ viewport: landscape ancho; portrait alto (antes el min 880 forzaba franja horizontal)
-  let boardWidth: number
-  let boardHeight: number
-  if (portrait) {
-    boardWidth = vAspect >= 0.72 ? 720 : 640
-    boardHeight = Math.round(clamp(boardWidth / vAspect, 1100, 2100))
-  } else {
-    boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
-    boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
-  }
+  const boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
+  const boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
   const aspect = normalizeAspect(imageAspect)
   const total = cols * rows
   const wide = boardWidth / boardHeight >= 1.35
-  const tall = boardHeight / boardWidth >= 1.12
   const squarePuzzle = Math.abs(aspect - 1) < 0.12 || cols === rows
 
   let pieceWidth = 28
   let pieceHeight = 28
 
   if (squarePuzzle) {
-    // Landscape: bandejas laterales. Portrait: tablero arriba + bandeja abajo.
-    const sideTrayFactor = tall ? 0.12 : wide ? 0.72 : 0.55
-    const endTrayFactor = tall ? 1.35 : wide ? 0.28 : 0.55
+    // PC landscape: rejilla grande + bandejas laterales justas para las piezas
+    const sideTrayFactor = wide ? 0.58 : 0.48
+    const endTrayFactor = wide ? 0.18 : 0.36
     const byH = boardHeight / (rows + 2 * endTrayFactor)
     const byW = boardWidth / (cols + 2 * sideTrayFactor)
-    const piece = Math.max(32, Math.floor(Math.min(byH, byW)))
+    const piece = Math.max(34, Math.floor(Math.min(byH, byW)))
     pieceWidth = piece
     pieceHeight = piece
     return { boardWidth, boardHeight, pieceWidth, pieceHeight }
@@ -1336,12 +1310,15 @@ io.on('connection', (socket) => {
   })
 
   socket.on('adaptView', (payload) => {
-    if (!currentRoomId) return
+    if (!currentRoomId || !currentPlayerId) return
     const room = rooms.get(currentRoomId)
     if (!room || !room.started) return
+    // Solo el anfitrión redefine el lienzo compartido (evita que un móvil
+    // en vertical deje el puzzle “en columna” al compañero en PC).
+    if (room.hostId !== currentPlayerId) return
 
     const viewAspect = normalizeViewAspect(payload.viewAspect)
-    if (Math.abs(viewAspect - room.viewAspect) < 0.03) return
+    if (Math.abs(viewAspect - room.viewAspect) < 0.08) return
 
     const old = {
       boardWidth: room.boardWidth,
@@ -1351,10 +1328,10 @@ io.on('connection', (socket) => {
     }
     const metrics = computeBoardMetrics(room.cols, room.rows, room.imageAspect, viewAspect)
     if (
-      Math.abs(metrics.boardWidth - old.boardWidth) < 16 &&
-      Math.abs(metrics.boardHeight - old.boardHeight) < 16 &&
-      Math.abs(metrics.pieceWidth - old.pieceWidth) < 2 &&
-      Math.abs(metrics.pieceHeight - old.pieceHeight) < 2
+      Math.abs(metrics.boardWidth - old.boardWidth) < 24 &&
+      Math.abs(metrics.boardHeight - old.boardHeight) < 24 &&
+      Math.abs(metrics.pieceWidth - old.pieceWidth) < 3 &&
+      Math.abs(metrics.pieceHeight - old.pieceHeight) < 3
     ) {
       room.viewAspect = viewAspect
       return

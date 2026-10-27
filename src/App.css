@@ -3299,9 +3299,17 @@
 
 .canvas-wrap.is-landscape .timer,
 .canvas-wrap.is-landscape .player-chip {
-  max-width: 4.5rem;
   font-size: 0.72rem;
   padding: 0.12rem 0.4rem;
+}
+
+.canvas-wrap.is-landscape .timer {
+  max-width: none;
+  min-width: 5.6ch;
+}
+
+.canvas-wrap.is-landscape .player-chip {
+  max-width: 4.5rem;
 }
 
 .canvas-wrap.is-landscape .canvas-stage {
@@ -3453,6 +3461,16 @@
   border-radius: 999px;
   padding: 0.25rem 0.7rem;
   font-size: 0.85rem;
+}
+
+.timer {
+  flex-shrink: 0;
+  display: inline-block;
+  min-width: 5.6ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: 0.02em;
 }
 
 .player-chip.is-away {

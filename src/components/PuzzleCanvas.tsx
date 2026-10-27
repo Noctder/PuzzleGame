@@ -332,15 +332,18 @@ export function PuzzleCanvas({
             const v = sharedToView(piece.x, piece.y, layout)
             dx = v.x
             dy = v.y
+            pw = layout.pieceW
+            ph = layout.pieceH
+            pad = bmp.pad * layout.scale
           } else {
             const slot = slots.get(piece.id)
             if (!slot) continue
             dx = slot.x
             dy = slot.y
+            pw = layout.trayPieceW
+            ph = layout.trayPieceH
+            pad = bmp.pad * layout.trayScale
           }
-          pw = layout.pieceW
-          ph = layout.pieceH
-          pad = bmp.pad * layout.scale
         }
 
         ctx.save()
@@ -446,7 +449,7 @@ export function PuzzleCanvas({
       if (isNearAssembly(piece, room) || piece.groupId === dragId) continue
       const slot = slots.get(piece.id)
       if (!slot) continue
-      if (pointInRect(vx, vy, slot.x, slot.y, layout.pieceW, layout.pieceH)) return piece
+      if (pointInRect(vx, vy, slot.x, slot.y, layout.trayPieceW, layout.trayPieceH)) return piece
     }
 
     // Luego tablero (coords compartidas)
@@ -527,7 +530,7 @@ export function PuzzleCanvas({
           dispX = slot.x
           dispY = slot.y
         }
-        // Al empezar desde bandeja, teletransportar el grupo a coords de vista→compartidas
+        // Desde bandeja: mapear el punto de agarre al tablero (escala de armado)
         const sharedHit = viewToShared(dispX, dispY, layout)
         const dx = sharedHit.x - hit.x
         const dy = sharedHit.y - hit.y
@@ -539,8 +542,10 @@ export function PuzzleCanvas({
         origins = new Map(
           moved.filter((p) => p.groupId === hit.groupId).map((p) => [p.id, { x: p.x, y: p.y }]),
         )
-        grabOffsetX = vp.x - dispX
-        grabOffsetY = vp.y - dispY
+        const movedHit = moved.find((p) => p.id === hit.id)!
+        const boardDisp = sharedToView(movedHit.x, movedHit.y, layout)
+        grabOffsetX = vp.x - boardDisp.x
+        grabOffsetY = vp.y - boardDisp.y
       } else {
         const v = sharedToView(hit.x, hit.y, layout)
         grabOffsetX = vp.x - v.x
@@ -637,7 +642,7 @@ export function PuzzleCanvas({
       const leader = working.find((p) => p.id === drag.hitId)
       if (leader) {
         const v = sharedToView(leader.x, leader.y, layout)
-        const inTray = v.y + layout.pieceH * 0.35 >= layout.trayY - 8
+        const inTray = v.y + layout.pieceH * 0.4 >= layout.trayY - 8
         if (inTray) {
           working = parkGroupOnSide(working, drag.groupId, room)
         }

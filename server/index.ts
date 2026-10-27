@@ -119,11 +119,8 @@ function scatterPieces(
   seed: number,
 ): PieceState[] {
   const rand = createSeededRandom(seed)
-  const pieces: PieceState[] = []
-
-  // Margen del lienzo + pequeño hueco (las piezas cerca del tablero, estilo Jigsaw Explorer)
   const pad = Math.max(8, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.08))
-  const gap = Math.max(6, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.08))
+  const gap = Math.max(6, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.1))
   const minX = pad
   const minY = pad
   const maxX = boardWidth - pieceWidth - pad
@@ -138,66 +135,91 @@ function scatterPieces(
     pieceHeight,
   )
 
-  // y/x máximos del top-left de la pieza para quedar 100% fuera del área central
-  const topMaxY = originY - gap - pieceHeight
-  const bottomMinY = originY + targetH + gap
   const leftMaxX = originX - gap - pieceWidth
   const rightMinX = originX + targetW + gap
-
   const wide = boardWidth / boardHeight >= 1.35
-  // Priorizar franjas laterales en landscape (PC / móvil horizontal)
-  const sideBands: Band[] = [
-    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: maxY },
-    { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: maxY },
-  ]
-  const edgeBands: Band[] = [
-    { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
-    { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
-  ]
-  const bands: Band[] = (wide ? [...sideBands, ...edgeBands] : [...edgeBands, ...sideBands]).filter(
-    (b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2,
-  )
 
-  // Si el puzzle es muy grande y no hay franjas, usar esquinas fuera del centro
-  const fallbackBands: Band[] = [
-    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: Math.min(maxY, topMaxY) },
-    { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
-    { x0: minX, x1: Math.min(maxX, leftMaxX), y0: Math.max(minY, bottomMinY), y1: maxY },
-    { x0: Math.max(minX, rightMinX), x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
-  ].filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
-
-  const pool = bands.length > 0 ? bands : fallbackBands
-  const preferredSides = sideBands.filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
-
+  // Orden barajado pero posiciones en rejilla ordenada (PC y horizontal)
+  const ids: { id: number; col: number; row: number }[] = []
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
-      const id = row * cols + col
-      let x = minX
-      let y = minY
+      ids.push({ id: row * cols + col, col, row })
+    }
+  }
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  }
 
-      if (pool.length > 0) {
-        const useSide = wide && preferredSides.length > 0 && rand() < 0.75
-        const bandList = useSide ? preferredSides : pool
-        const band = bandList[Math.floor(rand() * bandList.length)]
-        x = band.x0 + rand() * (band.x1 - band.x0)
-        y = band.y0 + rand() * (band.y1 - band.y0)
+  const leftBandW = Math.max(0, Math.min(maxX, leftMaxX) - minX)
+  const rightBandW = Math.max(0, maxX - Math.max(minX, rightMinX))
+  const canSides = wide && leftBandW > pieceWidth * 0.5 && rightBandW > pieceWidth * 0.5
+
+  const slots: { x: number; y: number }[] = []
+
+  if (canSides) {
+    const leftCols = Math.max(1, Math.floor((leftBandW + gap) / (pieceWidth + gap * 0.5)))
+    const rightCols = Math.max(1, Math.floor((rightBandW + gap) / (pieceWidth + gap * 0.5)))
+    const leftX0 = minX
+    const rightX0 = Math.max(minX, rightMinX)
+    const half = Math.ceil(ids.length / 2)
+
+    const placeSide = (count: number, x0: number, bandCols: number, bandW: number) => {
+      const sideRows = Math.ceil(count / bandCols)
+      const cellW = bandW / bandCols
+      const cellH = (maxY - minY + pieceHeight) / sideRows
+      for (let i = 0; i < count; i++) {
+        const c = i % bandCols
+        const r = Math.floor(i / bandCols)
+        const x = x0 + c * cellW + Math.max(0, (cellW - pieceWidth) / 2)
+        const y = minY + r * cellH + Math.max(0, (cellH - pieceHeight) / 2)
+        slots.push({
+          x: clamp(x, minX, maxX),
+          y: clamp(y, minY, maxY),
+        })
       }
+    }
 
-      pieces.push({
-        id,
-        col,
-        row,
-        x: clamp(x, minX, maxX),
-        y: clamp(y, minY, maxY),
-        rotation: Math.floor(rand() * 4) * 90,
-        groupId: id,
-        locked: false,
-        heldBy: null,
+    placeSide(half, leftX0, leftCols, leftBandW)
+    placeSide(ids.length - half, rightX0, rightCols, rightBandW)
+  } else {
+    // Fallback: rejilla bajo/arriba del tablero
+    const bottomMinY = originY + targetH + gap
+    const topMaxY = originY - gap - pieceHeight
+    const bands: Band[] = [
+      { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
+      { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
+    ].filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
+
+    const band = bands[0] ?? { x0: minX, x1: maxX, y0: minY, y1: maxY }
+    const gridCols = Math.max(2, Math.floor((band.x1 - band.x0 + gap) / (pieceWidth + gap)))
+    const gridRows = Math.ceil(ids.length / gridCols)
+    const cellW = (band.x1 - band.x0) / gridCols
+    const cellH = (band.y1 - band.y0) / gridRows
+    for (let i = 0; i < ids.length; i++) {
+      const c = i % gridCols
+      const r = Math.floor(i / gridCols)
+      slots.push({
+        x: clamp(band.x0 + c * cellW + Math.max(0, (cellW - pieceWidth) / 2), minX, maxX),
+        y: clamp(band.y0 + r * cellH + Math.max(0, (cellH - pieceHeight) / 2), minY, maxY),
       })
     }
   }
 
-  return pieces
+  return ids.map((item, i) => {
+    const slot = slots[i] ?? { x: minX, y: minY }
+    return {
+      id: item.id,
+      col: item.col,
+      row: item.row,
+      x: slot.x,
+      y: slot.y,
+      rotation: Math.floor(rand() * 4) * 90,
+      groupId: item.id,
+      locked: false,
+      heldBy: null,
+    }
+  })
 }
 
 function clamp(v: number, min: number, max: number) {

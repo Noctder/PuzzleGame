@@ -14,9 +14,10 @@ export type PortraitLayout = {
   originY: number
   targetW: number
   targetH: number
+  /** Tamaño de pieza sobre el tablero */
   pieceW: number
   pieceH: number
-  /** Bandeja inferior */
+  /** Bandeja inferior (piezas pueden ser más chicas para caber todas) */
   trayX: number
   trayY: number
   trayW: number
@@ -24,6 +25,9 @@ export type PortraitLayout = {
   trayCols: number
   cellW: number
   cellH: number
+  trayPieceW: number
+  trayPieceH: number
+  trayScale: number
 }
 
 type RoomGeom = {
@@ -46,10 +50,15 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
     room.pieceHeight,
   )
 
-  const pad = 10
-  const trayMin = Math.max(150, Math.round(viewH * 0.34))
-  const trayH = Math.min(Math.round(viewH * 0.42), Math.max(trayMin, viewH - 220))
-  const boardAreaH = Math.max(160, viewH - trayH)
+  const total = Math.max(1, room.cols * room.rows)
+  const pad = 8
+
+  // Más piezas → más alto de bandeja (sin comerse el tablero)
+  const trayRatio = total <= 16 ? 0.36 : total <= 25 ? 0.4 : total <= 36 ? 0.45 : 0.48
+  const trayH = Math.round(
+    clamp(viewH * trayRatio, Math.min(170, viewH * 0.32), viewH * 0.5),
+  )
+  const boardAreaH = Math.max(150, viewH - trayH)
 
   const innerW = Math.max(80, viewW - pad * 2)
   const innerH = Math.max(80, boardAreaH - pad * 2)
@@ -61,14 +70,40 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
 
   const pieceW = room.pieceWidth * scale
   const pieceH = room.pieceHeight * scale
-  const gap = Math.max(6, Math.round(Math.min(pieceW, pieceH) * 0.12))
+
   const trayX = pad
-  const trayY = viewH - trayH + 8
+  const labelGap = 14
+  const trayY = viewH - trayH + labelGap
   const trayW = viewW - pad * 2
-  const usableTrayH = trayH - 16
-  const cellW = pieceW + gap
-  const cellH = pieceH + gap
-  const trayCols = Math.max(2, Math.floor((trayW + gap) / cellW))
+  const usableTrayH = Math.max(80, trayH - labelGap - 6)
+
+  // Elegir columnas/tamaño para que QUEPAN todas las piezas en la bandeja
+  const aspect = room.pieceWidth / Math.max(1, room.pieceHeight)
+  let bestCols = 4
+  let bestCell = 0
+  const minCols = 3
+  const maxCols = Math.min(10, total)
+  for (let c = minCols; c <= maxCols; c++) {
+    const r = Math.ceil(total / c)
+    const cellW = trayW / c
+    const cellH = usableTrayH / r
+    // Celda limitada por el aspecto de la pieza
+    const byW = cellW
+    const byH = cellH * aspect
+    const cell = Math.min(byW, byH)
+    if (cell > bestCell) {
+      bestCell = cell
+      bestCols = c
+    }
+  }
+
+  const trayRows = Math.ceil(total / bestCols)
+  const cellW = trayW / bestCols
+  const cellH = usableTrayH / trayRows
+  const gap = Math.max(3, Math.min(cellW, cellH) * 0.08)
+  const trayPieceW = Math.max(22, Math.min(cellW - gap, (cellH - gap) * aspect))
+  const trayPieceH = trayPieceW / aspect
+  const trayScale = trayPieceW / room.pieceWidth
 
   return {
     viewW,
@@ -88,10 +123,17 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
     trayY,
     trayW,
     trayH: usableTrayH,
-    trayCols,
+    trayCols: bestCols,
     cellW,
     cellH,
+    trayPieceW,
+    trayPieceH,
+    trayScale,
   }
+}
+
+function clamp(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v))
 }
 
 export function sharedToView(x: number, y: number, layout: PortraitLayout) {
@@ -144,7 +186,6 @@ export function buildTraySlots(
     .filter((p) => !p.locked && !isNearAssembly(p, room) && p.groupId !== draggingGroupId)
     .sort((a, b) => a.id - b.id)
 
-  // Una sola entrada por grupo (pieza representativa = menor id)
   const seen = new Set<number>()
   const leaders: PieceState[] = []
   for (const p of free) {
@@ -154,15 +195,18 @@ export function buildTraySlots(
   }
 
   const slots = new Map<number, { x: number; y: number }>()
+  const offsetX = (layout.cellW - layout.trayPieceW) / 2
+  const offsetY = (layout.cellH - layout.trayPieceH) / 2
+
   leaders.forEach((leader, index) => {
     const col = index % layout.trayCols
     const row = Math.floor(index / layout.trayCols)
-    const x = layout.trayX + col * layout.cellW
-    const y = layout.trayY + row * layout.cellH
+    const x = layout.trayX + col * layout.cellW + offsetX
+    const y = layout.trayY + row * layout.cellH + offsetY
     for (const p of free) {
       if (p.groupId !== leader.groupId) continue
-      const dx = (p.x - leader.x) * layout.scale
-      const dy = (p.y - leader.y) * layout.scale
+      const dx = (p.x - leader.x) * layout.trayScale
+      const dy = (p.y - leader.y) * layout.trayScale
       slots.set(p.id, { x: x + dx, y: y + dy })
     }
   })
@@ -183,7 +227,6 @@ export function parkGroupOnSide(
   const right = room.boardWidth - room.pieceWidth - pad
   const useLeft = leader.id % 2 === 0
   const parkX = useLeft ? left : right
-  // Distribuir en Y según id para no apilar todo igual
   const span = Math.max(40, room.boardHeight - room.pieceHeight - pad * 2)
   const parkY = pad + ((leader.id * 47) % Math.max(1, Math.floor(span)))
   const dx = parkX - leader.x

@@ -251,7 +251,7 @@ export function moveGroupToTrayEnd(order: number[], groupId: number): number[] {
   return [...order.filter((g) => g !== groupId), groupId]
 }
 
-/** Aparca piezas libres en bandejas laterales del tablero compartido (para PC). */
+/** Aparca un grupo fuera del armado; el reflow en bandeja lo acomoda sin solapes. */
 export function parkGroupOnSide(
   pieces: PieceState[],
   groupId: number,
@@ -261,12 +261,25 @@ export function parkGroupOnSide(
   if (group.length === 0) return pieces
   const leader = group.reduce((a, b) => (a.id < b.id ? a : b))
   const pad = Math.max(12, Math.ceil(Math.max(room.pieceWidth, room.pieceHeight) * 0.12))
+  const { originX, targetW } = getBoardOrigin(
+    room.boardWidth,
+    room.boardHeight,
+    room.cols,
+    room.rows,
+    room.pieceWidth,
+    room.pieceHeight,
+  )
   const left = pad
   const right = room.boardWidth - room.pieceWidth - pad
-  const useLeft = leader.id % 2 === 0
+  // Preferir el lado donde ya estaba (o el más cercano)
+  const mid = originX + targetW / 2
+  const useLeft = leader.x + room.pieceWidth / 2 < mid
   const parkX = useLeft ? left : right
-  const span = Math.max(40, room.boardHeight - room.pieceHeight - pad * 2)
-  const parkY = pad + ((leader.id * 47) % Math.max(1, Math.floor(span)))
+  const parkY = clamp(
+    leader.y,
+    pad,
+    room.boardHeight - room.pieceHeight - pad,
+  )
   const dx = parkX - leader.x
   const dy = parkY - leader.y
   return pieces.map((p) =>
@@ -277,7 +290,7 @@ export function parkGroupOnSide(
           y: Math.max(pad, Math.min(room.boardHeight - room.pieceHeight - pad, p.y + dy)),
         }
       : p,
-  )
+      )
 }
 
 export function pointInRect(

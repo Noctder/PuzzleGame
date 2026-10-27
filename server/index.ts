@@ -14,6 +14,7 @@ import type {
 } from '../src/types'
 import type { MiniKind } from '../src/games/minitypes'
 import { getBoardOrigin, slotPosition } from '../src/puzzle/snap'
+import { scatterPiecesNeat } from '../src/puzzle/trayLayout'
 import {
   allShipsPlaced,
   applyBnFire,
@@ -99,16 +100,6 @@ function uniqueRoomCode() {
   return id
 }
 
-function createSeededRandom(seed: number) {
-  let s = seed >>> 0
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0
-    return s / 0x100000000
-  }
-}
-
-type Band = { x0: number; x1: number; y0: number; y1: number }
-
 function scatterPieces(
   cols: number,
   rows: number,
@@ -118,108 +109,7 @@ function scatterPieces(
   pieceHeight: number,
   seed: number,
 ): PieceState[] {
-  const rand = createSeededRandom(seed)
-  const pad = Math.max(8, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.08))
-  const gap = Math.max(6, Math.ceil(Math.max(pieceWidth, pieceHeight) * 0.1))
-  const minX = pad
-  const minY = pad
-  const maxX = boardWidth - pieceWidth - pad
-  const maxY = boardHeight - pieceHeight - pad
-
-  const { originX, originY, targetW, targetH } = getBoardOrigin(
-    boardWidth,
-    boardHeight,
-    cols,
-    rows,
-    pieceWidth,
-    pieceHeight,
-  )
-
-  const leftMaxX = originX - gap - pieceWidth
-  const rightMinX = originX + targetW + gap
-  const wide = boardWidth / boardHeight >= 1.35
-
-  // Orden barajado pero posiciones en rejilla ordenada (PC y horizontal)
-  const ids: { id: number; col: number; row: number }[] = []
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      ids.push({ id: row * cols + col, col, row })
-    }
-  }
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1))
-    ;[ids[i], ids[j]] = [ids[j], ids[i]]
-  }
-
-  const leftBandW = Math.max(0, Math.min(maxX, leftMaxX) - minX)
-  const rightBandW = Math.max(0, maxX - Math.max(minX, rightMinX))
-  const canSides = wide && leftBandW > pieceWidth * 0.5 && rightBandW > pieceWidth * 0.5
-
-  const slots: { x: number; y: number }[] = []
-
-  if (canSides) {
-    const leftCols = Math.max(1, Math.floor((leftBandW + gap) / (pieceWidth + gap * 0.5)))
-    const rightCols = Math.max(1, Math.floor((rightBandW + gap) / (pieceWidth + gap * 0.5)))
-    const leftX0 = minX
-    const rightX0 = Math.max(minX, rightMinX)
-    const half = Math.ceil(ids.length / 2)
-
-    const placeSide = (count: number, x0: number, bandCols: number, bandW: number) => {
-      const sideRows = Math.ceil(count / bandCols)
-      const cellW = bandW / bandCols
-      const cellH = (maxY - minY + pieceHeight) / sideRows
-      for (let i = 0; i < count; i++) {
-        const c = i % bandCols
-        const r = Math.floor(i / bandCols)
-        const x = x0 + c * cellW + Math.max(0, (cellW - pieceWidth) / 2)
-        const y = minY + r * cellH + Math.max(0, (cellH - pieceHeight) / 2)
-        slots.push({
-          x: clamp(x, minX, maxX),
-          y: clamp(y, minY, maxY),
-        })
-      }
-    }
-
-    placeSide(half, leftX0, leftCols, leftBandW)
-    placeSide(ids.length - half, rightX0, rightCols, rightBandW)
-  } else {
-    // Fallback: rejilla bajo/arriba del tablero
-    const bottomMinY = originY + targetH + gap
-    const topMaxY = originY - gap - pieceHeight
-    const bands: Band[] = [
-      { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
-      { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
-    ].filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
-
-    const band = bands[0] ?? { x0: minX, x1: maxX, y0: minY, y1: maxY }
-    const gridCols = Math.max(2, Math.floor((band.x1 - band.x0 + gap) / (pieceWidth + gap)))
-    const gridRows = Math.ceil(ids.length / gridCols)
-    const cellW = (band.x1 - band.x0) / gridCols
-    const cellH = (band.y1 - band.y0) / gridRows
-    for (let i = 0; i < ids.length; i++) {
-      const c = i % gridCols
-      const r = Math.floor(i / gridCols)
-      slots.push({
-        x: clamp(band.x0 + c * cellW + Math.max(0, (cellW - pieceWidth) / 2), minX, maxX),
-        y: clamp(band.y0 + r * cellH + Math.max(0, (cellH - pieceHeight) / 2), minY, maxY),
-      })
-    }
-  }
-
-  return ids.map((item, i) => {
-    const slot = slots[i] ?? { x: minX, y: minY }
-    return {
-      id: item.id,
-      col: item.col,
-      row: item.row,
-      x: slot.x,
-      y: slot.y,
-      rotation: Math.floor(rand() * 4) * 90,
-      groupId: item.id,
-      locked: false,
-      heldBy: null,
-    }
-  })
+  return scatterPiecesNeat(cols, rows, boardWidth, boardHeight, pieceWidth, pieceHeight, seed)
 }
 
 function clamp(v: number, min: number, max: number) {

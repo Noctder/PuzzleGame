@@ -1,0 +1,261 @@
+import type { PieceState } from '../types'
+import { getBoardOrigin } from './snap'
+
+export type RoomGeom = {
+  boardWidth: number
+  boardHeight: number
+  cols: number
+  rows: number
+  pieceWidth: number
+  pieceHeight: number
+}
+
+function clamp(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v))
+}
+
+/** ¿El punto (top-left de pieza) está fuera del área de armado? → bandeja lateral. */
+export function isInSideTrayZone(
+  x: number,
+  y: number,
+  room: RoomGeom,
+  marginFactor = 0.35,
+): boolean {
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    room.boardWidth,
+    room.boardHeight,
+    room.cols,
+    room.rows,
+    room.pieceWidth,
+    room.pieceHeight,
+  )
+  const m = Math.max(room.pieceWidth, room.pieceHeight) * marginFactor
+  const cx = x + room.pieceWidth / 2
+  const cy = y + room.pieceHeight / 2
+  const onBoard =
+    cx >= originX - m &&
+    cx <= originX + targetW + m &&
+    cy >= originY - m &&
+    cy <= originY + targetH + m
+  return !onBoard
+}
+
+type Slot = { x: number; y: number }
+
+/**
+ * Genera huecos en rejilla sin solapar cajas de piezas (izq/der en landscape).
+ */
+export function computeSideTraySlots(
+  count: number,
+  room: RoomGeom,
+): Slot[] {
+  const { pieceWidth: pw, pieceHeight: ph, boardWidth, boardHeight, cols, rows } = room
+  const pad = Math.max(8, Math.ceil(Math.max(pw, ph) * 0.08))
+  const gap = Math.max(4, Math.ceil(Math.max(pw, ph) * 0.06))
+  const minX = pad
+  const minY = pad
+  const maxX = boardWidth - pw - pad
+  const maxY = boardHeight - ph - pad
+
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    boardWidth,
+    boardHeight,
+    cols,
+    rows,
+    pw,
+    ph,
+  )
+
+  const leftMaxX = originX - gap - pw
+  const rightMinX = originX + targetW + gap
+  const leftBandW = Math.max(0, Math.min(maxX, leftMaxX) - minX)
+  const rightBandW = Math.max(0, maxX - Math.max(minX, rightMinX))
+  const wide = boardWidth / boardHeight >= 1.35
+  const canSides = wide && leftBandW >= pw * 0.85 && rightBandW >= pw * 0.85
+
+  if (!canSides) {
+    return computeEdgeSlots(count, room, minX, minY, maxX, maxY, originY, targetH, gap)
+  }
+
+  const half = Math.ceil(count / 2)
+  const left = packBand(half, minX, leftBandW, minY, maxY, pw, ph)
+  const right = packBand(count - half, Math.max(minX, rightMinX), rightBandW, minY, maxY, pw, ph)
+  return [...left, ...right]
+}
+
+function packBand(
+  count: number,
+  x0: number,
+  bandW: number,
+  minY: number,
+  maxY: number,
+  pw: number,
+  ph: number,
+): Slot[] {
+  if (count <= 0) return []
+  const availH = Math.max(ph, maxY - minY)
+  // Filas máximas sin solapar cajas (top-left en [minY, maxY])
+  const maxRowsFit = Math.max(1, Math.floor(availH / ph) + 1)
+  const maxColsComfort = Math.max(1, Math.floor(bandW / pw))
+  // Columnas mínimas para respetar maxRowsFit; si hace falta, más columnas aunque strideX < pw
+  let bandCols = Math.max(1, Math.ceil(count / maxRowsFit))
+  if (bandCols < maxColsComfort) {
+    bandCols = Math.min(maxColsComfort, Math.max(bandCols, Math.ceil(count / maxRowsFit)))
+  }
+
+  let sideRows = Math.ceil(count / bandCols)
+  // Garantizar strideY >= ph aumentando columnas si hace falta
+  while (sideRows > 1 && availH / (sideRows - 1) < ph - 0.5 && bandCols < count) {
+    bandCols += 1
+    sideRows = Math.ceil(count / bandCols)
+  }
+
+  const strideX = bandW / bandCols
+  const strideY = sideRows <= 1 ? 0 : availH / (sideRows - 1)
+
+  const slots: Slot[] = []
+  for (let i = 0; i < count; i++) {
+    const c = i % bandCols
+    const r = Math.floor(i / bandCols)
+    const x = x0 + c * strideX + Math.max(0, (strideX - pw) / 2)
+    const y = minY + r * strideY
+    slots.push({
+      x: clamp(x, x0, x0 + Math.max(0, bandW - pw)),
+      y: clamp(y, minY, maxY),
+    })
+  }
+  return slots
+}
+
+function computeEdgeSlots(
+  count: number,
+  room: RoomGeom,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  originY: number,
+  targetH: number,
+  gap: number,
+): Slot[] {
+  const pw = room.pieceWidth
+  const ph = room.pieceHeight
+  const bottomMinY = originY + targetH + gap
+  const y0 = Math.max(minY, bottomMinY)
+  const bandW = maxX - minX
+  const bandH = Math.max(ph, maxY - y0)
+  const maxCols = Math.max(1, Math.floor(bandW / pw))
+  const maxRows = Math.max(1, Math.floor(bandH / ph) + 1)
+  let cols = Math.min(maxCols, Math.max(1, Math.ceil(count / maxRows)))
+  const rows = Math.ceil(count / cols)
+  const strideX = bandW / cols
+  const strideY = rows <= 1 ? 0 : bandH / (rows - 1)
+  const slots: Slot[] = []
+  for (let i = 0; i < count; i++) {
+    const c = i % cols
+    const r = Math.floor(i / cols)
+    slots.push({
+      x: clamp(minX + c * strideX + Math.max(0, (strideX - pw) / 2), minX, maxX),
+      y: clamp(y0 + r * strideY, minY, maxY),
+    })
+  }
+  return slots
+}
+
+/**
+ * Reescribe posiciones de piezas libres (no locked / no en armado) en rejilla lateral ordenada.
+ * `trayOrder` = groupIds; el final de la lista queda al final de la bandeja.
+ */
+export function reflowFreePiecesToSides(
+  pieces: PieceState[],
+  room: RoomGeom,
+  trayOrder: number[],
+  isTrayGroup: (groupId: number) => boolean = () => false,
+): PieceState[] {
+  const freeLeaders: PieceState[] = []
+  const seen = new Set<number>()
+  for (const p of pieces) {
+    if (p.locked) continue
+    const inTray = isTrayGroup(p.groupId) || isInSideTrayZone(p.x, p.y, room)
+    if (!inTray) continue
+    if (seen.has(p.groupId)) continue
+    seen.add(p.groupId)
+    freeLeaders.push(p)
+  }
+
+  const orderIndex = new Map(trayOrder.map((g, i) => [g, i]))
+  freeLeaders.sort((a, b) => {
+    const ia = orderIndex.has(a.groupId) ? orderIndex.get(a.groupId)! : 10_000 + a.id
+    const ib = orderIndex.has(b.groupId) ? orderIndex.get(b.groupId)! : 10_000 + b.id
+    return ia - ib
+  })
+
+  const slots = computeSideTraySlots(freeLeaders.length, room)
+  const byGroup = new Map<number, { x: number; y: number }>()
+  freeLeaders.forEach((leader, i) => {
+    const slot = slots[i] ?? { x: 8, y: 8 }
+    byGroup.set(leader.groupId, {
+      x: slot.x - leader.x,
+      y: slot.y - leader.y,
+    })
+  })
+
+  return pieces.map((p) => {
+    const delta = byGroup.get(p.groupId)
+    if (!delta || p.locked) return p
+    return { ...p, x: p.x + delta.x, y: p.y + delta.y }
+  })
+}
+
+/** Baraja ids y coloca en rejilla lateral sin solapes (inicio de partida). */
+export function scatterPiecesNeat(
+  cols: number,
+  rows: number,
+  boardWidth: number,
+  boardHeight: number,
+  pieceWidth: number,
+  pieceHeight: number,
+  seed: number,
+): PieceState[] {
+  let s = seed >>> 0
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 0x100000000
+  }
+
+  const ids: { id: number; col: number; row: number }[] = []
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      ids.push({ id: row * cols + col, col, row })
+    }
+  }
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  }
+
+  const room: RoomGeom = {
+    boardWidth,
+    boardHeight,
+    cols,
+    rows,
+    pieceWidth,
+    pieceHeight,
+  }
+  const slots = computeSideTraySlots(ids.length, room)
+
+  return ids.map((item, i) => {
+    const slot = slots[i] ?? { x: 8, y: 8 }
+    return {
+      id: item.id,
+      col: item.col,
+      row: item.row,
+      x: slot.x,
+      y: slot.y,
+      rotation: Math.floor(rand() * 4) * 90,
+      groupId: item.id,
+      locked: false,
+      heldBy: null,
+    }
+  })
+}

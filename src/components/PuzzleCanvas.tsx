@@ -14,6 +14,7 @@ import {
   viewToShared,
   type PortraitLayout,
 } from '../puzzle/portraitLayout'
+import { isInSideTrayZone, reflowFreePiecesToSides } from '../puzzle/trayLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -700,15 +701,32 @@ export function PuzzleCanvas({
     const layout = layoutRef.current
     const ptr = lastViewPosRef.current
 
-    // Devolver a bandeja si el dedo suelta ahí → al final, sin salto raro
-    if (drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12) {
+    const isTrayGroup = (g: number) => trayForcedRef.current.has(g)
+
+    // Móvil: soltar en bandeja inferior → al final
+    const dropInMobileTray =
+      drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
+
+    // PC / landscape: soltar fuera del armado (lados) → rejilla lateral al final
+    const leader = working.find((p) => p.id === drag.hitId)
+    const dropInPcTray =
+      !drag.viewMode &&
+      leader &&
+      !leader.locked &&
+      isInSideTrayZone(leader.x, leader.y, room)
+
+    if (dropInMobileTray || dropInPcTray) {
       working = parkGroupOnSide(working, drag.groupId, room)
       trayForcedRef.current.add(drag.groupId)
       trayOrderRef.current = moveGroupToTrayEnd(
-        ensureTrayOrder(working, room, trayOrderRef.current, (g) =>
-          trayForcedRef.current.has(g),
-        ),
+        ensureTrayOrder(working, room, trayOrderRef.current, isTrayGroup),
         drag.groupId,
+      )
+      working = reflowFreePiecesToSides(
+        working,
+        room,
+        trayOrderRef.current,
+        (g) => trayForcedRef.current.has(g),
       )
       commit(working, false)
       onReleasePieces(groupIds)

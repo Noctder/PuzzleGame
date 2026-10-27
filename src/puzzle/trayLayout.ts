@@ -228,6 +228,30 @@ export function reflowFreePiecesToSides(
   })
 }
 
+/** Guarda la “casa” de cada pieza libre (posición inicial en bandeja). */
+export function captureTrayHomes(pieces: PieceState[]): Map<number, { x: number; y: number }> {
+  const m = new Map<number, { x: number; y: number }>()
+  for (const p of pieces) {
+    if (p.locked) continue
+    m.set(p.id, { x: p.x, y: p.y })
+  }
+  return m
+}
+
+/** Devuelve un grupo a sus posiciones de bandeja guardadas (sin tocar el resto). */
+export function returnGroupToTrayHomes(
+  pieces: PieceState[],
+  groupId: number,
+  homes: Map<number, { x: number; y: number }>,
+): PieceState[] {
+  return pieces.map((p) => {
+    if (p.groupId !== groupId || p.locked) return p
+    const home = homes.get(p.id)
+    if (!home) return p
+    return { ...p, x: home.x, y: home.y }
+  })
+}
+
 /** Baraja ids y coloca en rejilla lateral sin solapes (inicio de partida). */
 export function scatterPiecesNeat(
   cols: number,

@@ -9,12 +9,12 @@ import {
   isolateConnectedGroup,
   isOnAssemblyStrict,
   moveGroupToTrayEnd,
-  parkGroupOnSide,
   pointInRect,
   sharedToView,
   viewToShared,
   type PortraitLayout,
 } from '../puzzle/portraitLayout'
+import { captureTrayHomes, returnGroupToTrayHomes } from '../puzzle/trayLayout'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
 import {
   getBoardOrigin,
@@ -53,10 +53,6 @@ type DragState = {
   grabOffsetY: number
   /** Posiciones al iniciar el arrastre (tras teleport móvil, para el delta) */
   origins: Map<number, { x: number; y: number }>
-  /** Posiciones reales de recogida (antes de teleport) — a dónde volver en bandeja */
-  homePositions: Map<number, { x: number; y: number }>
-  /** Se recogió fuera del armado (bandeja lateral / no tablero) */
-  pickedFromTray: boolean
   /** En portrait: offsets en coords de vista */
   viewMode: boolean
   /** Posición de dibujo en vista (sigue el dedo, también sobre la bandeja) */
@@ -101,21 +97,21 @@ export function PuzzleCanvas({
   const lastDragSyncRef = useRef(0)
   const traySlotsRef = useRef<Map<number, { x: number; y: number }>>(new Map())
   const trayOrderRef = useRef<number[]>([])
-  /** Grupos que el jugador devolvió a la bandeja (evita que isNearAssembly los deje en el tablero) */
+  /** Posición fija de bandeja por pieza (inicio de partida); no la altera el móvil */
+  const trayHomesRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  /** Grupos que el jugador devolvió a la bandeja */
   const trayForcedRef = useRef<Set<number>>(new Set())
   const lastViewPosRef = useRef<{ x: number; y: number } | null>(null)
   const layoutRef = useRef<PortraitLayout | null>(null)
 
   piecesRef.current = pieces
 
-  // Orden de bandeja al (re)iniciar puzzle (solo local — no se sincroniza)
+  // Casas de bandeja + orden local al (re)iniciar puzzle
   useEffect(() => {
     trayForcedRef.current = new Set()
-    trayOrderRef.current = ensureTrayOrder(
-      clampPiecesToBoard(normalizePieces(room.pieces), room),
-      room,
-      [],
-    )
+    const initial = clampPiecesToBoard(normalizePieces(room.pieces), room)
+    trayHomesRef.current = captureTrayHomes(initial)
+    trayOrderRef.current = ensureTrayOrder(initial, room, [])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.seed, room.imageId, room.cols, room.rows])
 
@@ -579,10 +575,14 @@ export function PuzzleCanvas({
 
     let grabOffsetX = 0
     let grabOffsetY = 0
-    // Casa = coords compartidas al recoger (antes de cualquier teleport de móvil)
-    const homePositions = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
-    const pickedFromTray = !isOnAssemblyStrict(active, room)
-    let origins = new Map(homePositions)
+    // origins = para el delta del drag (tras teleport en móvil)
+    let origins = new Map(group.map((p) => [p.id, { x: p.x, y: p.y }]))
+    // Asegurar casa de bandeja (posición inicial); no sobrescribir si ya existe
+    for (const p of group) {
+      if (!trayHomesRef.current.has(p.id)) {
+        trayHomesRef.current.set(p.id, { x: p.x, y: p.y })
+      }
+    }
 
     if (viewMode && layout) {
       const inTray = isInTrayVisual(active)
@@ -597,7 +597,7 @@ export function PuzzleCanvas({
         grabOffsetX = vp.x - dispX
         grabOffsetY = vp.y - dispY
         trayForcedRef.current.delete(groupId)
-        // Teleport solo para el arrastre visual; homePositions se conserva
+        // Teleport solo visual/drag; la casa de bandeja no se toca
         const sharedHit = viewToShared(dispX, dispY, layout)
         const dx0 = sharedHit.x - active.x
         const dy0 = sharedHit.y - active.y
@@ -625,8 +625,6 @@ export function PuzzleCanvas({
       grabOffsetX,
       grabOffsetY,
       origins,
-      homePositions,
-      pickedFromTray,
       viewMode,
       viewX: viewMode ? vp.x - grabOffsetX : undefined,
       viewY: viewMode ? vp.y - grabOffsetY : undefined,
@@ -696,14 +694,6 @@ export function PuzzleCanvas({
     }
   }
 
-  function restoreHome(pieces: PieceState[], drag: DragState): PieceState[] {
-    return pieces.map((p) => {
-      const home = drag.homePositions.get(p.id)
-      if (!home || p.groupId !== drag.groupId || p.locked) return p
-      return { ...p, x: home.x, y: home.y }
-    })
-  }
-
   function endDrag() {
     const drag = dragRef.current
     if (!drag) return
@@ -722,21 +712,16 @@ export function PuzzleCanvas({
     const dropInMobileTray =
       drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
 
-    // PC: fuera del rectángulo de armado (estricto) = bandeja, no snap al tablero
+    // PC: fuera del armado estricto = devolver a bandeja (no snap al tablero)
     const dropInPcTray =
       !drag.viewMode && leader && !leader.locked && !isOnAssemblyStrict(leader, room)
 
     if (dropInPcTray || dropInMobileTray) {
-      if (drag.pickedFromTray) {
-        // Volver al sitio exacto de recogida — no reordenar la rejilla del PC
-        working = restoreHome(working, drag)
-      } else {
-        // Se recogió del tablero y se devuelve a bandeja: aparcar solo ese grupo
-        working = parkGroupOnSide(working, drag.groupId, room)
-      }
+      // Siempre a la casa fija de bandeja (inicio de partida) — sin pegar al borde ni reflow
+      working = returnGroupToTrayHomes(working, drag.groupId, trayHomesRef.current)
       trayForcedRef.current.add(drag.groupId)
       if (dropInMobileTray) {
-        // Solo orden visual local del móvil; no toca layout compartido del PC
+        // Solo orden visual del móvil; la posición compartida ya es la casa (PC no salta)
         trayOrderRef.current = moveGroupToTrayEnd(
           ensureTrayOrder(working, room, trayOrderRef.current),
           drag.groupId,

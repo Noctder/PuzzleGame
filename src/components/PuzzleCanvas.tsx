@@ -111,7 +111,8 @@ export function PuzzleCanvas({
     trayForcedRef.current = new Set()
     const initial = clampPiecesToBoard(normalizePieces(room.pieces), room)
     trayHomesRef.current = captureTrayHomes(initial)
-    trayOrderRef.current = ensureTrayOrder(initial, room, [])
+    // Barajar bandeja móvil: si se ordena por id, se ve la imagen casi resuelta
+    trayOrderRef.current = ensureTrayOrder(initial, room, [], room.seed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.seed, room.imageId, room.cols, room.rows])
 
@@ -298,7 +299,12 @@ export function PuzzleCanvas({
       ctx.font = '600 11px system-ui, sans-serif'
       ctx.fillText('Piezas', layout.trayX, layout.trayY - 10)
 
-      trayOrderRef.current = ensureTrayOrder(piecesRef.current, room, trayOrderRef.current)
+      trayOrderRef.current = ensureTrayOrder(
+        piecesRef.current,
+        room,
+        trayOrderRef.current,
+        room.seed,
+      )
       const slots = buildTraySlots(piecesRef.current, room, layout, trayOrderRef.current)
       traySlotsRef.current = slots
 
@@ -723,7 +729,7 @@ export function PuzzleCanvas({
       if (dropInMobileTray) {
         // Solo orden visual del móvil; la posición compartida ya es la casa (PC no salta)
         trayOrderRef.current = moveGroupToTrayEnd(
-          ensureTrayOrder(working, room, trayOrderRef.current),
+          ensureTrayOrder(working, room, trayOrderRef.current, room.seed),
           drag.groupId,
         )
       }

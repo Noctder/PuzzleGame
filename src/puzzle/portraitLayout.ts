@@ -255,8 +255,30 @@ export function buildTraySlots(
   return slots
 }
 
-/** Inicializa / completa el orden de la bandeja (groupIds). */
-export function ensureTrayOrder(pieces: PieceState[], room: RoomGeom, prev: number[]): number[] {
+function shuffleIds(ids: number[], seed: number): number[] {
+  const arr = [...ids]
+  let s = seed >>> 0
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 0x100000000
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  return arr
+}
+
+/**
+ * Orden de la bandeja móvil (solo visual).
+ * Si `prev` está vacío, baraja con `seed` para no mostrar la imagen ya armada.
+ */
+export function ensureTrayOrder(
+  pieces: PieceState[],
+  room: RoomGeom,
+  prev: number[],
+  seed = 1,
+): number[] {
   const freeGroups: number[] = []
   const seen = new Set<number>()
   for (const p of pieces) {
@@ -265,9 +287,12 @@ export function ensureTrayOrder(pieces: PieceState[], room: RoomGeom, prev: numb
     seen.add(p.groupId)
     freeGroups.push(p.groupId)
   }
+  if (prev.length === 0) {
+    return shuffleIds(freeGroups, seed)
+  }
   const kept = prev.filter((g) => seen.has(g))
-  const missing = freeGroups.filter((g) => !kept.includes(g)).sort((a, b) => a - b)
-  return [...kept, ...missing]
+  const missing = freeGroups.filter((g) => !kept.includes(g))
+  return [...kept, ...shuffleIds(missing, seed + kept.length * 17)]
 }
 
 /**

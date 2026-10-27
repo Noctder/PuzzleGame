@@ -3319,8 +3319,15 @@
 
 .canvas-wrap.is-portrait-mobile .toolbar {
   flex-wrap: wrap;
-  row-gap: 0.3rem;
-  padding: 0.35rem 0.5rem;
+  row-gap: 0.22rem;
+  padding: 0.28rem 0.45rem;
+  padding-top: max(0.28rem, env(safe-area-inset-top));
+  gap: 0.3rem;
+}
+
+.canvas-wrap.is-portrait-mobile .toolbar-left,
+.canvas-wrap.is-portrait-mobile .toolbar-right {
+  gap: 0.3rem;
 }
 
 .canvas-wrap.is-portrait-mobile .toolbar-center {
@@ -3329,12 +3336,86 @@
   justify-content: center;
 }
 
-.canvas-wrap.is-portrait-mobile .hint-desktop {
+.canvas-wrap.is-portrait-mobile .toolbar-center button {
+  padding: 0.28rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.canvas-wrap.is-portrait-mobile .hint-desktop,
+.canvas-wrap.is-portrait-mobile .timer.subtle {
   display: none;
 }
 
 .canvas-wrap.is-portrait-mobile .player-chip {
-  max-width: 5.5rem;
+  max-width: 5.2rem;
+  font-size: 0.72rem;
+  padding: 0.12rem 0.4rem;
+}
+
+.canvas-wrap.is-portrait-mobile .timer {
+  font-size: 0.72rem;
+  padding: 0.12rem 0.4rem;
+}
+
+.canvas-wrap.is-portrait-mobile .room-menu-trigger {
+  padding: 0.2rem 0.45rem;
+  font-size: 0.78rem;
+  max-width: 7rem;
+}
+
+/* Móvil vertical: el lienzo apaisado llena el alto; pan horizontal a las bandejas */
+.canvas-stage.is-portrait-pan {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  place-items: unset;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  position: relative;
+}
+
+.canvas-stage.is-portrait-pan::-webkit-scrollbar {
+  display: none;
+}
+
+.canvas-stage.is-portrait-pan .puzzle-canvas {
+  flex-shrink: 0;
+  max-width: none;
+  max-height: none;
+  touch-action: none;
+}
+
+.portrait-pan-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 0.45rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  letter-spacing: 0.01em;
+  color: rgba(232, 240, 248, 0.88);
+  background: rgba(8, 18, 32, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 2;
+  animation: portrait-hint-fade 4.5s ease forwards;
+}
+
+@keyframes portrait-hint-fade {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 @media (pointer: coarse) {

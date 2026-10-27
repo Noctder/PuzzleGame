@@ -81,7 +81,8 @@ export function PuzzleCanvas({
   const playerColor = (playerId: string | null | undefined) =>
     room.players.find((p) => p.id === playerId)?.color ?? '#fbbf24'
 
-  // Encajar TODO el tablero en el área visible (sin recortes ni scroll)
+  // PC/tablet: contain. Móvil vertical: llenar el alto (pan horizontal a las bandejas).
+  // La geometría del tablero compartido NO cambia — solo el zoom local de visualización.
   useEffect(() => {
     const stage = stageRef.current
     const canvas = canvasRef.current
@@ -90,9 +91,22 @@ export function PuzzleCanvas({
     const fit = () => {
       const rect = stage.getBoundingClientRect()
       if (rect.width < 2 || rect.height < 2) return
-      const scale = Math.min(rect.width / room.boardWidth, rect.height / room.boardHeight)
-      canvas.style.width = `${Math.floor(room.boardWidth * scale)}px`
-      canvas.style.height = `${Math.floor(room.boardHeight * scale)}px`
+      const contain = Math.min(rect.width / room.boardWidth, rect.height / room.boardHeight)
+      let scale = contain
+      if (isPortraitMobile) {
+        // Usa casi todo el alto disponible; el exceso de ancho se desplaza con el dedo
+        const fillH = (rect.height * 0.995) / room.boardHeight
+        scale = Math.max(contain, Math.min(fillH, contain * 2.8))
+      }
+      const w = Math.floor(room.boardWidth * scale)
+      const h = Math.floor(room.boardHeight * scale)
+      canvas.style.width = `${w}px`
+      canvas.style.height = `${h}px`
+      if (isPortraitMobile && w > rect.width + 4) {
+        stage.scrollLeft = Math.max(0, (w - rect.width) / 2)
+      } else {
+        stage.scrollLeft = 0
+      }
     }
 
     fit()
@@ -103,7 +117,7 @@ export function PuzzleCanvas({
       ro.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [room.boardWidth, room.boardHeight, ready])
+  }, [room.boardWidth, room.boardHeight, ready, isPortraitMobile])
 
   useEffect(() => {
     if (!remotePieces || suppressRemoteRef.current) return
@@ -370,6 +384,15 @@ export function PuzzleCanvas({
     const drag = dragRef.current
     if (!drag) return
 
+    // En portrait: al arrastrar cerca del borde, desplazar el pan horizontal
+    if (isPortraitMobile && stageRef.current) {
+      const stage = stageRef.current
+      const sr = stage.getBoundingClientRect()
+      const edge = 44
+      if (e.clientX < sr.left + edge) stage.scrollLeft -= 18
+      else if (e.clientX > sr.right - edge) stage.scrollLeft += 18
+    }
+
     const hitOrigin = drag.origins.get(drag.hitId)
     if (!hitOrigin) return
 
@@ -478,7 +501,10 @@ export function PuzzleCanvas({
 
       {!ready && <div className="loading">Preparando piezas…</div>}
 
-      <div className="canvas-stage" ref={stageRef}>
+      <div
+        className={`canvas-stage ${isPortraitMobile ? 'is-portrait-pan' : ''}`}
+        ref={stageRef}
+      >
         <canvas
           ref={canvasRef}
           width={room.boardWidth}
@@ -489,6 +515,11 @@ export function PuzzleCanvas({
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         />
+        {isPortraitMobile && (
+          <p className="portrait-pan-hint" aria-hidden>
+            Desliza a los lados para las piezas
+          </p>
+        )}
       </div>
 
       {showRotateHint && <RotateHint onContinue={() => setAllowPortrait(true)} />}

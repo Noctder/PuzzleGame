@@ -703,7 +703,7 @@ export function PuzzleCanvas({
     const dropInMobileTray =
       drag.viewMode && layout && ptr && ptr.y >= layout.trayY - 12
 
-    // PC: soltar fuera del armado → reordenar rejilla lateral sin amontonar
+    // PC: soltar fuera del armado → volver al sitio de donde se recogió
     const leader = working.find((p) => p.id === drag.hitId)
     const dropInPcTray =
       !drag.viewMode &&
@@ -711,14 +711,42 @@ export function PuzzleCanvas({
       !leader.locked &&
       isInSideTrayZone(leader.x, leader.y, room)
 
-    if (dropInMobileTray || dropInPcTray) {
+    if (dropInPcTray) {
+      working = working.map((p) => {
+        const home = drag.origins.get(p.id)
+        if (!home || p.groupId !== drag.groupId || p.locked) return p
+        return { ...p, x: home.x, y: home.y }
+      })
+      // Si se recogió del tablero y se suelta a un lado, aparcar sin amontonar al final
+      const homeLeader = drag.origins.get(drag.hitId)
+      if (homeLeader && !isInSideTrayZone(homeLeader.x, homeLeader.y, room)) {
+        working = parkGroupOnSide(working, drag.groupId, room)
+        trayForcedRef.current.add(drag.groupId)
+        trayOrderRef.current = moveGroupToTrayEnd(
+          ensureTrayOrder(working, room, trayOrderRef.current),
+          drag.groupId,
+        )
+        working = reflowFreePiecesToSides(
+          working,
+          room,
+          trayOrderRef.current,
+          (g) => trayForcedRef.current.has(g),
+        )
+      } else {
+        trayForcedRef.current.add(drag.groupId)
+      }
+      commit(working, false)
+      onReleasePieces(groupIds)
+      return
+    }
+
+    if (dropInMobileTray) {
       working = parkGroupOnSide(working, drag.groupId, room)
       trayForcedRef.current.add(drag.groupId)
       trayOrderRef.current = moveGroupToTrayEnd(
         ensureTrayOrder(working, room, trayOrderRef.current),
         drag.groupId,
       )
-      // Rejilla lateral sin solapes (PC); en móvil el orden visual de bandeja sigue siendo local
       working = reflowFreePiecesToSides(
         working,
         room,

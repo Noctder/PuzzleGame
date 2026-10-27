@@ -9,10 +9,10 @@ export function RotateHint({ onContinue }: Props) {
         <div className="rotate-hint-icon" aria-hidden>
           <span className="rotate-phone" />
         </div>
-        <h2 id="rotate-title">Gira el teléfono</h2>
+        <h2 id="rotate-title">¿Horizontal o vertical?</h2>
         <p>
-          El rompecabezas se disfruta mucho mejor en horizontal: más espacio para armar y menos
-          piezas amontonadas.
+          En horizontal hay más espacio a los lados. En vertical el tablero queda arriba y las
+          piezas abajo — también se juega bien.
         </p>
         <button type="button" className="ghost rotate-hint-skip" onClick={onContinue}>
           Seguir en vertical

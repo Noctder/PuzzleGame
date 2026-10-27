@@ -3,7 +3,12 @@ import { useOrientation } from '../hooks/useOrientation'
 import type { PieceState, RoomSnapshot } from '../types'
 import { buildEdgeGrid } from '../puzzle/edges'
 import { generatePieceBitmaps, loadImage, type PieceBitmap } from '../puzzle/renderPieces'
-import { isPuzzleComplete, resolveAfterDrop, rotateGroup } from '../puzzle/snap'
+import {
+  getBoardOrigin,
+  isPuzzleComplete,
+  resolveAfterDrop,
+  rotateGroup,
+} from '../puzzle/snap'
 import { RoomMenu } from './RoomMenu'
 import { RotateHint } from './RotateHint'
 
@@ -169,10 +174,14 @@ export function PuzzleCanvas({
         ctx.fill()
       }
 
-      const targetW = room.cols * room.pieceWidth
-      const targetH = room.rows * room.pieceHeight
-      const originX = (room.boardWidth - targetW) / 2
-      const originY = (room.boardHeight - targetH) / 2
+      const { originX, originY, targetW, targetH } = getBoardOrigin(
+        room.boardWidth,
+        room.boardHeight,
+        room.cols,
+        room.rows,
+        room.pieceWidth,
+        room.pieceHeight,
+      )
       ctx.strokeStyle = 'rgba(255,255,255,0.14)'
       ctx.setLineDash([8, 8])
       ctx.lineWidth = 2

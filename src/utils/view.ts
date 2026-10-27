@@ -9,5 +9,7 @@ export function getPlayViewAspect(): number {
   const toolbar = portrait && narrow ? 96 : narrow ? 52 : 56
   const h = Math.max(180, hRaw - toolbar)
   const aspect = w / h
-  return Math.min(3.2, Math.max(0.85, aspect))
+  // Permitir portrait real (~0.45–0.6); antes el mínimo 0.85 generaba lienzos “casi cuadrados”
+  // o, con otros clamps, franjas apaisadas con mucho vacío arriba/abajo.
+  return Math.min(3.2, Math.max(0.45, aspect))
 }

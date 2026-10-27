@@ -129,10 +129,14 @@ function scatterPieces(
   const maxX = boardWidth - pieceWidth - pad
   const maxY = boardHeight - pieceHeight - pad
 
-  const targetW = cols * pieceWidth
-  const targetH = rows * pieceHeight
-  const originX = (boardWidth - targetW) / 2
-  const originY = (boardHeight - targetH) / 2
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    boardWidth,
+    boardHeight,
+    cols,
+    rows,
+    pieceWidth,
+    pieceHeight,
+  )
 
   // y/x máximos del top-left de la pieza para quedar 100% fuera del área central
   const topMaxY = originY - gap - pieceHeight
@@ -141,18 +145,32 @@ function scatterPieces(
   const rightMinX = originX + targetW + gap
 
   const wide = boardWidth / boardHeight >= 1.35
-  // En landscape priorizar franjas laterales (aprovecha el ancho)
+  const tall = boardHeight / boardWidth >= 1.12
+  // Landscape: lados. Portrait: bandeja inferior (tablero arriba).
   const sideBands: Band[] = [
     { x0: minX, x1: Math.min(maxX, leftMaxX), y0: minY, y1: maxY },
     { x0: Math.max(minX, rightMinX), x1: maxX, y0: minY, y1: maxY },
   ]
-  const edgeBands: Band[] = [
-    { x0: minX, x1: maxX, y0: minY, y1: Math.min(maxY, topMaxY) },
-    { x0: minX, x1: maxX, y0: Math.max(minY, bottomMinY), y1: maxY },
-  ]
-  const bands: Band[] = (wide ? [...sideBands, ...edgeBands] : [...edgeBands, ...sideBands]).filter(
-    (b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2,
-  )
+  const bottomBand: Band = {
+    x0: minX,
+    x1: maxX,
+    y0: Math.max(minY, bottomMinY),
+    y1: maxY,
+  }
+  const topBand: Band = {
+    x0: minX,
+    x1: maxX,
+    y0: minY,
+    y1: Math.min(maxY, topMaxY),
+  }
+  const edgeBands: Band[] = [topBand, bottomBand]
+  const bands: Band[] = (
+    tall
+      ? [bottomBand, ...sideBands, topBand]
+      : wide
+        ? [...sideBands, ...edgeBands]
+        : [...edgeBands, ...sideBands]
+  ).filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
 
   // Si el puzzle es muy grande y no hay franjas, usar esquinas fuera del centro
   const fallbackBands: Band[] = [
@@ -164,6 +182,8 @@ function scatterPieces(
 
   const pool = bands.length > 0 ? bands : fallbackBands
   const preferredSides = sideBands.filter((b) => b.x1 > b.x0 + 2 && b.y1 > b.y0 + 2)
+  const preferredBottom =
+    bottomBand.x1 > bottomBand.x0 + 2 && bottomBand.y1 > bottomBand.y0 + 2 ? [bottomBand] : []
 
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
@@ -172,8 +192,9 @@ function scatterPieces(
       let y = minY
 
       if (pool.length > 0) {
-        const useSide = wide && preferredSides.length > 0 && rand() < 0.75
-        const bandList = useSide ? preferredSides : pool
+        const useBottom = tall && preferredBottom.length > 0 && rand() < 0.82
+        const useSide = !tall && wide && preferredSides.length > 0 && rand() < 0.75
+        const bandList = useBottom ? preferredBottom : useSide ? preferredSides : pool
         const band = bandList[Math.floor(rand() * bandList.length)]
         x = band.x0 + rand() * (band.x1 - band.x0)
         y = band.y0 + rand() * (band.y1 - band.y0)
@@ -212,7 +233,7 @@ function normalizeAspect(aspect: number | undefined) {
 }
 
 function normalizeViewAspect(aspect: number | undefined) {
-  if (!aspect || !Number.isFinite(aspect) || aspect < 0.85 || aspect > 3.2) {
+  if (!aspect || !Number.isFinite(aspect) || aspect < 0.45 || aspect > 3.2) {
     return 16 / 9
   }
   return aspect
@@ -230,23 +251,30 @@ function computeBoardMetrics(
   viewAspect?: number,
 ) {
   const vAspect = normalizeViewAspect(viewAspect)
-  // Lienzo ≈ viewport (landscape ancho) para no letterboxear el canvas en el stage
-  const boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
-  const boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
+  const portrait = vAspect < 1
+  // Lienzo ≈ viewport: landscape ancho; portrait alto (antes el min 880 forzaba franja horizontal)
+  let boardWidth: number
+  let boardHeight: number
+  if (portrait) {
+    boardWidth = vAspect >= 0.72 ? 720 : 640
+    boardHeight = Math.round(clamp(boardWidth / vAspect, 1100, 2100))
+  } else {
+    boardHeight = vAspect >= 1.6 ? 780 : vAspect >= 1.2 ? 880 : 1000
+    boardWidth = Math.round(clamp(boardHeight * vAspect, 880, 3600))
+  }
   const aspect = normalizeAspect(imageAspect)
   const total = cols * rows
   const wide = boardWidth / boardHeight >= 1.35
+  const tall = boardHeight / boardWidth >= 1.12
   const squarePuzzle = Math.abs(aspect - 1) < 0.12 || cols === rows
 
   let pieceWidth = 28
   let pieceHeight = 28
 
   if (squarePuzzle) {
-    // Pieza maximizada: side = cols*piece ≈ min(boardW - 2*trayX, boardH - 2*trayY)
-    // bandejas mínimas para apilar piezas a los lados (landscape) o arriba/abajo
-    const sideTrayFactor = wide ? 0.72 : 0.55
-    const endTrayFactor = wide ? 0.28 : 0.55
-    // piece ≈ boardH / (rows + 2*endTrayFactor) limitado por ancho
+    // Landscape: bandejas laterales. Portrait: tablero arriba + bandeja abajo.
+    const sideTrayFactor = tall ? 0.12 : wide ? 0.72 : 0.55
+    const endTrayFactor = tall ? 1.35 : wide ? 0.28 : 0.55
     const byH = boardHeight / (rows + 2 * endTrayFactor)
     const byW = boardWidth / (cols + 2 * sideTrayFactor)
     const piece = Math.max(32, Math.floor(Math.min(byH, byW)))

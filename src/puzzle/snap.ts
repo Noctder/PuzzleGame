@@ -3,6 +3,11 @@ import type { PieceState } from '../types'
 /** Tolerancia para unir piezas vecinas o encajar en el tablero */
 const SNAP_DISTANCE = 36
 
+/**
+ * Origen del área de armado.
+ * - Landscape: centrado.
+ * - Portrait (lienzo alto): arriba, dejando la bandeja de piezas abajo.
+ */
 export function getBoardOrigin(
   boardWidth: number,
   boardHeight: number,
@@ -13,10 +18,15 @@ export function getBoardOrigin(
 ) {
   const targetW = cols * pieceWidth
   const targetH = rows * pieceHeight
-  return {
-    originX: (boardWidth - targetW) / 2,
-    originY: (boardHeight - targetH) / 2,
+  const originX = (boardWidth - targetW) / 2
+  const tall = boardHeight / Math.max(1, boardWidth) >= 1.12
+  if (!tall) {
+    return { originX, originY: (boardHeight - targetH) / 2, targetW, targetH }
   }
+  // Arriba del todo (con margen chico); el resto del alto es bandeja de piezas
+  const topPad = Math.max(10, Math.round(pieceHeight * 0.16))
+  const originY = Math.min(topPad, Math.max(0, boardHeight - targetH))
+  return { originX, originY, targetW, targetH }
 }
 
 export function slotPosition(

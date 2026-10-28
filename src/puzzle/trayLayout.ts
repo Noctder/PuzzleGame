@@ -238,18 +238,59 @@ export function captureTrayHomes(pieces: PieceState[]): Map<number, { x: number;
   return m
 }
 
-/** Devuelve un grupo a sus posiciones de bandeja guardadas (sin tocar el resto). */
+/**
+ * Devuelve un grupo a la bandeja.
+ * - 1 pieza: a su casa inicial.
+ * - Varias unidas (snap): se mueven juntas (misma forma) ancladas a la casa del
+ *   ancla; si cada una volviera a su casa suelta, se “despegan” al volver a agarrar.
+ */
 export function returnGroupToTrayHomes(
   pieces: PieceState[],
   groupId: number,
   homes: Map<number, { x: number; y: number }>,
+  room?: RoomGeom,
+  anchorId?: number,
 ): PieceState[] {
-  return pieces.map((p) => {
-    if (p.groupId !== groupId || p.locked) return p
-    const home = homes.get(p.id)
-    if (!home) return p
-    return { ...p, x: home.x, y: home.y }
-  })
+  const group = pieces.filter((p) => p.groupId === groupId && !p.locked)
+  if (group.length === 0) return pieces
+
+  if (group.length === 1) {
+    const only = group[0]
+    const home = homes.get(only.id)
+    if (!home) return pieces
+    return pieces.map((p) => (p.id === only.id ? { ...p, x: home.x, y: home.y } : p))
+  }
+
+  const anchor =
+    (anchorId != null ? group.find((p) => p.id === anchorId) : null) ??
+    group.reduce((a, b) => (a.id < b.id ? a : b))
+  const home = homes.get(anchor.id)
+  if (!home) return pieces
+
+  let dx = home.x - anchor.x
+  let dy = home.y - anchor.y
+
+  if (room) {
+    const pad = Math.max(8, Math.ceil(Math.max(room.pieceWidth, room.pieceHeight) * 0.12))
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const p of group) {
+      minX = Math.min(minX, p.x + dx)
+      minY = Math.min(minY, p.y + dy)
+      maxX = Math.max(maxX, p.x + dx + room.pieceWidth)
+      maxY = Math.max(maxY, p.y + dy + room.pieceHeight)
+    }
+    if (minX < pad) dx += pad - minX
+    if (minY < pad) dy += pad - minY
+    if (maxX > room.boardWidth - pad) dx -= maxX - (room.boardWidth - pad)
+    if (maxY > room.boardHeight - pad) dy -= maxY - (room.boardHeight - pad)
+  }
+
+  return pieces.map((p) =>
+    p.groupId === groupId && !p.locked ? { ...p, x: p.x + dx, y: p.y + dy } : p,
+  )
 }
 
 /** Baraja ids y coloca en rejilla lateral sin solapes (inicio de partida). */

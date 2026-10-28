@@ -14,9 +14,10 @@ export function getBoardOrigin(
 ) {
   const targetW = cols * pieceWidth
   const targetH = rows * pieceHeight
+  // Enteros: si el origen queda en .5, al escalar el canvas aparecen hilitos del fondo
   return {
-    originX: (boardWidth - targetW) / 2,
-    originY: (boardHeight - targetH) / 2,
+    originX: Math.round((boardWidth - targetW) / 2),
+    originY: Math.round((boardHeight - targetH) / 2),
     targetW,
     targetH,
   }
@@ -50,7 +51,7 @@ export function resolveAfterDrop(
 ): { pieces: PieceState[]; snapped: boolean } {
   const movedIds = new Set(pieces.filter((p) => p.groupId === movedGroupId).map((p) => p.id))
 
-  const linked = trySnapGroup(pieces, movedGroupId, cols, pieceWidth, pieceHeight)
+  const linked = trySnapGroup(pieces, movedGroupId, pieceWidth, pieceHeight)
   const activeGroupId =
     linked.pieces.find((p) => movedIds.has(p.id))?.groupId ?? movedGroupId
 
@@ -74,7 +75,6 @@ export function resolveAfterDrop(
 export function trySnapGroup(
   pieces: PieceState[],
   movedGroupId: number,
-  cols: number,
   pieceWidth: number,
   pieceHeight: number,
 ): { pieces: PieceState[]; snapped: boolean } {
@@ -119,7 +119,7 @@ export function trySnapGroup(
         }
       }
 
-      const nested = trySnapGroup(next, targetGroup, cols, pieceWidth, pieceHeight)
+      const nested = trySnapGroup(next, targetGroup, pieceWidth, pieceHeight)
       return { pieces: nested.pieces, snapped: true }
     }
   }

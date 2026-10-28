@@ -158,12 +158,58 @@ function computeBoardMetrics(
   let pieceHeight = 28
 
   if (squarePuzzle) {
-    // PC landscape: rejilla grande + bandejas laterales justas para las piezas
-    const sideTrayFactor = wide ? 0.58 : 0.48
-    const endTrayFactor = wide ? 0.18 : 0.36
-    const byH = boardHeight / (rows + 2 * endTrayFactor)
-    const byW = boardWidth / (cols + 2 * sideTrayFactor)
-    const piece = Math.max(34, Math.floor(Math.min(byH, byW)))
+    // Armado centrado + bandejas laterales. En tablet / panel estrecho el alto
+    // impone piezas grandes y el margen lateral queda < 1 pieza → se pegan.
+    // Reducimos el tamaño de pieza hasta que quepan N columnas por lado.
+    let sideTrayFactor = wide ? 0.58 : 0.48
+    let endTrayFactor = wide ? 0.18 : 0.36
+    if (total >= 100) {
+      sideTrayFactor = wide ? 2.6 : 2.0
+      endTrayFactor = wide ? 0.45 : 0.42
+    } else if (total >= 64) {
+      sideTrayFactor = wide ? 1.35 : 1.1
+      endTrayFactor = wide ? 0.28 : 0.4
+    } else if (total >= 36) {
+      sideTrayFactor = wide ? 0.95 : 0.8
+      endTrayFactor = wide ? 0.22 : 0.38
+    } else if (total >= 25) {
+      sideTrayFactor = wide ? 0.72 : 0.6
+    }
+    // Aspecto tipo tablet (~4:3 / 3:2): más bandeja
+    if (vAspect < 1.55) {
+      sideTrayFactor *= 1.25
+      endTrayFactor = Math.max(endTrayFactor, 0.26)
+    }
+
+    const minPiece = total >= 100 ? 22 : total >= 64 ? 26 : total >= 36 ? 28 : 32
+    let piece = Math.max(
+      minPiece,
+      Math.floor(
+        Math.min(
+          boardHeight / (rows + 2 * endTrayFactor),
+          boardWidth / (cols + 2 * sideTrayFactor),
+        ),
+      ),
+    )
+
+    // Columnas laterales deseadas para no amontonar (packer de ayer intacto)
+    const perSide = Math.ceil(total / 2)
+    const sideColsWanted =
+      total >= 100 ? 4 : total >= 64 ? 3 : total >= 25 ? 2 : 1
+    const gapApprox = 6
+
+    for (let guard = 0; guard < 40; guard++) {
+      const targetW = cols * piece
+      const originX = (boardWidth - targetW) / 2
+      const leftBandW = originX - gapApprox - piece
+      const rowsFit = Math.max(1, Math.floor((boardHeight - 24) / piece) + 1)
+      const colsNeeded = Math.max(sideColsWanted, Math.ceil(perSide / rowsFit))
+      // 0.92: permite solape leve; lo importante es no colapsar a 1 columna
+      if (leftBandW >= piece * colsNeeded * 0.92) break
+      if (piece <= minPiece) break
+      piece -= 1
+    }
+
     pieceWidth = piece
     pieceHeight = piece
     return { boardWidth, boardHeight, pieceWidth, pieceHeight }

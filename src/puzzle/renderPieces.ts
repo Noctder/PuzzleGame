@@ -66,16 +66,16 @@ export function generatePieceBitmaps(
       )
       ctx.restore()
 
-      // Outline
+      // Contorno fino (en Insano un stroke grueso come borde y marca costuras)
+      const stroke = Math.max(0.7, Math.min(1.35, Math.min(pieceWidth, pieceHeight) * 0.028))
       createPiecePath(ctx, pieceWidth, pieceHeight, edges, pad)
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)'
-      ctx.lineWidth = 1.5
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+      ctx.lineWidth = stroke
       ctx.stroke()
 
-      // Soft highlight
       createPiecePath(ctx, pieceWidth, pieceHeight, edges, pad)
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)'
-      ctx.lineWidth = 1
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'
+      ctx.lineWidth = Math.max(0.5, stroke * 0.65)
       ctx.stroke()
 
       bitmaps.push({ id, canvas, pad })

@@ -10,7 +10,9 @@
     "build": "tsc -b && vite build",
     "start": "tsx server/index.ts",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "smoke:puzzle": "tsx scripts/smoke-puzzle.ts",
+    "preprod:check": "node scripts/preprod-check.mjs"
   },
   "engines": {
     "node": ">=20"

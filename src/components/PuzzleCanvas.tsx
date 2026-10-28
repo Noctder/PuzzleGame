@@ -366,9 +366,9 @@ export function PuzzleCanvas({
           const dragging = drag?.groupId === piece.groupId
           const heldByOther = Boolean(piece.heldBy && piece.heldBy !== localPlayerId)
           if (dragging && drag && drag.viewX != null && drag.viewY != null) {
-            dx = drag.viewX
-            dy = drag.viewY
-            const overTray = dy + layout.pieceH * 0.25 >= layout.trayY - 6
+            // Ancla = pieza tocada; el resto del grupo lleva su offset (si no, se apilan)
+            const overTray = drag.viewY + layout.pieceH * 0.25 >= layout.trayY - 6
+            const dragScale = overTray ? layout.trayScale : layout.scale
             if (overTray) {
               pw = layout.trayPieceW
               ph = layout.trayPieceH
@@ -377,6 +377,14 @@ export function PuzzleCanvas({
               pw = layout.pieceW
               ph = layout.pieceH
               pad = bmp.pad * layout.scale
+            }
+            const hitPiece = piecesRef.current.find((p) => p.id === drag.hitId)
+            if (hitPiece) {
+              dx = drag.viewX + (piece.x - hitPiece.x) * dragScale
+              dy = drag.viewY + (piece.y - hitPiece.y) * dragScale
+            } else {
+              dx = drag.viewX
+              dy = drag.viewY
             }
           } else if (heldByOther || isOnAssemblyStrict(piece, room)) {
             // Pareja arrastrando o pieza ya en el armado → coords compartidas
@@ -397,10 +405,18 @@ export function PuzzleCanvas({
           }
         }
 
+        // Piezas fijadas: sellar costuras (AA / escalado CSS deja ver el azul del tablero)
+        if (piece.locked) {
+          const seal = layout ? Math.max(0.9, 1.1 / Math.max(layout.scale, 0.35)) : 1.15
+          dx -= seal / 2
+          dy -= seal / 2
+          pw += seal
+          ph += seal
+        }
+
         ctx.save()
         ctx.translate(dx + pw / 2, dy + ph / 2)
         ctx.rotate((piece.rotation * Math.PI) / 180)
-        if (piece.locked) ctx.globalAlpha = 0.98
         ctx.drawImage(bmp.canvas, -pw / 2 - pad, -ph / 2 - pad, pw + pad * 2, ph + pad * 2)
         // Solo iluminar la pieza (grupo) que alguien está agarrando de verdad
         if (piece.heldBy && !piece.locked) {
@@ -723,8 +739,14 @@ export function PuzzleCanvas({
       !drag.viewMode && leader && !leader.locked && !isOnAssemblyStrict(leader, room)
 
     if (dropInPcTray || dropInMobileTray) {
-      // Siempre a la casa fija de bandeja (inicio de partida) — sin pegar al borde ni reflow
-      working = returnGroupToTrayHomes(working, drag.groupId, trayHomesRef.current)
+      // Casa de bandeja: 1 pieza → su hueco; grupo unido → se mueve junto (no desarmar)
+      working = returnGroupToTrayHomes(
+        working,
+        drag.groupId,
+        trayHomesRef.current,
+        room,
+        drag.hitId,
+      )
       trayForcedRef.current.add(drag.groupId)
       if (dropInMobileTray) {
         // Solo orden visual del móvil; la posición compartida ya es la casa (PC no salta)

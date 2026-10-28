@@ -15,7 +15,10 @@ export function useMiniResume(
   playerName: string,
 ) {
   const roomRef = useRef(room)
-  roomRef.current = room
+
+  useEffect(() => {
+    roomRef.current = room
+  }, [room])
 
   useEffect(() => {
     if (room) {
@@ -25,7 +28,7 @@ export function useMiniResume(
         playerName: playerName || localStorage.getItem('puzzle-name') || '',
       })
     }
-  }, [room?.roomId, kind, playerName])
+  }, [room, room?.roomId, kind, playerName])
 
   useEffect(() => {
     const tryResume = () => {
@@ -57,5 +60,5 @@ export function useMiniResume(
     return () => {
       socket.off('connect', tryResume)
     }
-  }, [socket, setRoom, playerName])
+  }, [socket, setRoom, playerName, kind])
 }

@@ -6,7 +6,6 @@ dist
 .env.*
 !.env.example
 tmp
-scripts
 __pycache__
 *.pyc
 .vscode

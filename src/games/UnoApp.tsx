@@ -801,8 +801,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const comboCards = combo
     .map((id) => hand.find((c) => c.id === id))
     .filter((c): c is UnoCard => Boolean(c))
-  const showComboDock = rules.insane && combo.length > 0 && myTurn && !playSeqActive.current
-  const hideHint = showComboDock || playSeqActive.current || flyingOut.size > 0
+  // Usar `busy` (estado) en render; `playSeqActive` solo en handlers/efectos
+  const showComboDock = rules.insane && combo.length > 0 && myTurn && !busy
+  const hideHint = showComboDock || busy || flyingOut.size > 0
 
   return (
     <div className={`mini-game uno-theme ${showComboDock ? 'has-combo-dock' : ''}`}>

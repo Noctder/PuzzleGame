@@ -13,6 +13,8 @@ Ideal para pasar el rato con tu pareja, un amigo o quien sea: creas una sala, co
 | **Batalla naval** | Coloca barcos y dispara por turnos |
 | **Qué prefieres** | Preguntas A/B para ver si coinciden |
 | **¡Uno!** | Cartas a dos, con reglas extras opcionales |
+| **Epidemia** | Órganos, virus y medicinas: completa tu cuerpo e infecta al rival |
+| **Ahorcado** | Cooperativo (misma palabra) o versus con cartas ilustradas |
 
 ### Reglas extras de ¡Uno!
 
@@ -43,6 +45,17 @@ npm run dev
 
 - Cliente: [http://localhost:5173](http://localhost:5173)
 - Servidor Socket.IO: puerto `3001`
+
+## Pre-producción
+
+Antes de subir a producción:
+
+```bash
+npm run preprod:check
+```
+
+Ejecuta build, lint y un smoke de lógica del rompecabezas.  
+Checklist manual con perfiles **Alex / Sam**: ver [`docs/QA_PREPROD.md`](docs/QA_PREPROD.md).
 
 ## Producción
 
@@ -80,6 +93,8 @@ También hay un `Dockerfile` listo si prefieres Railway, Fly.io, etc.
 src/          UI y lógica de cada juego
 server/       Express + Socket.IO + reglas de sala
 public/       Imágenes, cartas, sprites, sonidos
+docs/         QA y notas de pre-producción
+scripts/      Smokes y utilidades
 ```
 
 ## Créditos de assets

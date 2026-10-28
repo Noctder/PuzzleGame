@@ -2815,6 +2815,185 @@
   font-size: 0.9rem;
 }
 
+/* —— Splash primera conexión (cold start Render / APK) —— */
+.conn-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  background: #0b1220;
+  color: #eef5fb;
+}
+
+.conn-splash-atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.conn-splash-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.55;
+  animation: conn-orb 7s ease-in-out infinite;
+}
+
+.conn-splash-orb.a {
+  width: min(70vw, 320px);
+  height: min(70vw, 320px);
+  background: #1d4a6e;
+  top: -10%;
+  left: -15%;
+}
+
+.conn-splash-orb.b {
+  width: min(60vw, 280px);
+  height: min(60vw, 280px);
+  background: #5c3d1a;
+  bottom: -5%;
+  right: -10%;
+  animation-delay: -2.5s;
+}
+
+.conn-splash-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.35) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+
+.conn-splash-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 22rem);
+  text-align: center;
+  display: grid;
+  gap: 0.55rem;
+  justify-items: center;
+}
+
+.conn-splash-mark {
+  margin-bottom: 0.35rem;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35));
+  animation: conn-mark 2.4s ease-in-out infinite;
+}
+
+.conn-splash-brand {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9fb4c9;
+}
+
+.conn-splash-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 4.5vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f4f7fb;
+}
+
+.conn-splash-detail {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: #b7c7d8;
+  max-width: 18rem;
+}
+
+.conn-splash-track {
+  margin-top: 0.85rem;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.conn-splash-bar {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5b9fd4, #e8b86d);
+  animation: conn-bar 1.35s ease-in-out infinite;
+}
+
+.conn-splash-msg {
+  margin: 0.65rem 0 0;
+  min-height: 1.35em;
+  font-size: 0.88rem;
+  color: #ffd89a;
+  animation: conn-msg 0.45s ease;
+}
+
+.conn-splash-timer {
+  margin: 0.15rem 0 0;
+  font-size: 0.75rem;
+  color: #7f93a8;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes conn-orb {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(4%, 6%) scale(1.08);
+  }
+}
+
+@keyframes conn-mark {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes conn-bar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@keyframes conn-msg {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conn-splash-orb,
+  .conn-splash-mark,
+  .conn-splash-bar,
+  .conn-splash-msg {
+    animation: none;
+  }
+  .conn-splash-bar {
+    width: 100%;
+    opacity: 0.65;
+  }
+}
+
 .lobby-header {
   display: flex;
   align-items: flex-start;

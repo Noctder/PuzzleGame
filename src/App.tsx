@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ConnectionSplash } from './components/ConnectionSplash'
 import { MainMenu } from './components/MainMenu'
 import type { GameId } from './games/catalog'
 import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
@@ -36,6 +37,9 @@ export default function App() {
 
   const socket = useMemo<AppSocket>(() => createSocket(), [])
   const [connected, setConnected] = useState(false)
+  /** Tras la 1.ª conexión ya no mostramos splash completo (solo banner si cae la red). */
+  const [everOnline, setEverOnline] = useState(false)
+  const [waitedSec, setWaitedSec] = useState(0)
   const [game, setGame] = useState<GameId | null>(null)
   const [boot, setBoot] = useState<{ room: MiniRoomSnapshot; playerName: string } | null>(null)
   const [puzzleBoot, setPuzzleBoot] = useState<{
@@ -45,7 +49,10 @@ export default function App() {
 
   useEffect(() => {
     const sync = () => setConnected(socket.connected)
-    const onConnect = () => setConnected(true)
+    const onConnect = () => {
+      setConnected(true)
+      setEverOnline(true)
+    }
     const onDisconnect = () => setConnected(false)
 
     socket.on('connect', onConnect)
@@ -54,6 +61,7 @@ export default function App() {
 
     if (!socket.connected) socket.connect()
     sync()
+    if (socket.connected) setEverOnline(true)
 
     const poll = window.setInterval(sync, 500)
     return () => {
@@ -63,6 +71,16 @@ export default function App() {
       socket.off('connect_error', sync)
     }
   }, [socket])
+
+  useEffect(() => {
+    if (connected || everOnline) {
+      setWaitedSec(0)
+      return
+    }
+    setWaitedSec(0)
+    const t = window.setInterval(() => setWaitedSec((s) => s + 1), 1000)
+    return () => window.clearInterval(t)
+  }, [connected, everOnline])
 
   function backToMenu() {
     // Salida voluntaria: abandono real en el server.
@@ -96,9 +114,14 @@ export default function App() {
   const bootFor = (id: GameId) =>
     boot && KIND_TO_GAME[boot.room.kind] === id ? boot : null
 
+  const showBootSplash = !connected && !everOnline
+
   return (
     <div className="app">
-      {!connected && game && <div className="banner">Conectando al servidor…</div>}
+      {showBootSplash && <ConnectionSplash waitedSec={waitedSec} />}
+      {!connected && everOnline && (
+        <div className="banner">Reconectando con el servidor…</div>
+      )}
 
       {!game && (
         <MainMenu

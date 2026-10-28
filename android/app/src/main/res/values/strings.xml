@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dos a Distancia</string>
+    <string name="title_activity_main">Dos a Distancia</string>
+    <string name="package_name">com.dosadistancia.app</string>
+    <string name="custom_url_scheme">com.dosadistancia.app</string>
+</resources>

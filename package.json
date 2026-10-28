@@ -12,12 +12,17 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "smoke:puzzle": "tsx scripts/smoke-puzzle.ts",
-    "preprod:check": "node scripts/preprod-check.mjs"
+    "preprod:check": "node scripts/preprod-check.mjs",
+    "build:android": "tsc -b && vite build && npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:sync": "npx cap sync android"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "react": "^19.2.8",
@@ -27,6 +32,7 @@
     "tsx": "^4.23.15"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.5.3",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.2",

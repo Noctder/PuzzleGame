@@ -80,11 +80,43 @@ También hay un `Dockerfile` listo si prefieres Railway, Fly.io, etc.
 
 > En planes gratuitos el servicio puede “dormirse”; la primera carga tras un rato puede tardar ~1 minuto.
 
+## App Android (APK)
+
+La **versión web/PC** (navegador + Render) sigue igual. Además puedes generar un **APK real** (Capacitor) que instala “Dos a Distancia” como app; por dentro usa el mismo cliente y se conecta a tu servidor en Render.
+
+### Requisitos (solo para generar el APK)
+
+- [Android Studio](https://developer.android.com/studio) (incluye JDK + SDK)
+- Tras instalarlo, abre el proyecto al menos una vez para que descargue el SDK
+
+### Generar / actualizar el APK (después de cambios)
+
+1. Sube/despliega el backend a Render si hubo cambios de servidor.
+2. En esta carpeta:
+
+```bash
+npm run build:android
+npm run android:open
+```
+
+3. En Android Studio: **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+4. El `.apk` queda en algo como `android/app/build/outputs/apk/debug/app-debug.apk`.
+5. Pásalo al móvil (hay que permitir instalar apps de fuentes desconocidas).
+
+Para un APK firmado de “release” (recomendado si lo repartes seguido): **Build → Generate Signed Bundle / APK** en Android Studio.
+
+> El APK **necesita internet**. Sin el servidor en Render no hay salas multijugador.
+
+### iPhone
+
+No hay un equivalente “te mando el archivo y listo” como el APK. Para una app propia instalable por otras personas hace falta **cuenta de Apple Developer de pago** (~99 USD/año), Mac y Xcode (TestFlight / App Store). Con cuenta gratis solo pruebas limitadas en **tu** dispositivo.
+
 ## Stack
 
 - **Cliente:** React 19 + TypeScript + Vite
 - **Servidor:** Express + Socket.IO
 - **Tiempo real:** salas por código, estado sincronizado entre dos jugadores
+- **Android:** Capacitor (APK opcional; la web sigue siendo la principal)
 
 ## Estructura
 
@@ -93,6 +125,7 @@ src/          UI y lógica de cada juego
 server/       Express + Socket.IO + reglas de sala
 public/       Imágenes, cartas, sprites, sonidos
 scripts/      Smokes y utilidades
+android/      Proyecto nativo Capacitor (generar APK)
 ```
 
 ## Créditos de assets

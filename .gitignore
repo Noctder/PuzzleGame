@@ -5,7 +5,16 @@ dist
 .env
 .env.*
 !.env.example
+!.env.android.example
 tmp
+# Artefactos locales de Android Studio (el proyecto android/ sí se versiona)
+android/.gradle
+android/app/build
+android/build
+android/captures
+android/local.properties
+android/*.iml
+android/.idea
 __pycache__
 *.pyc
 .vscode

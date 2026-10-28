@@ -1,15 +1,23 @@
+import { Capacitor } from '@capacitor/core'
 import { io, type Socket } from 'socket.io-client'
 import type { ClientToServerEvents, ServerToClientEvents } from './types'
 
 export type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
+/** Backend de producción (APK). Override con VITE_SOCKET_URL si cambia el host. */
+const PROD_SOCKET_URL = 'https://puzzlegame-av5g.onrender.com'
+
 /**
- * En desarrollo nos conectamos directo al puerto del servidor.
- * Usamos el mismo host de la página para poder probar desde el celular en la LAN.
+ * - Dev (navegador): host de la página + :3001 (LAN / celular en la misma red).
+ * - Prod web (Render): mismo origen → `undefined` (Express + Socket.IO juntos).
+ * - APK (Capacitor): siempre el servidor en la nube.
  */
 function resolveSocketUrl(): string | undefined {
   if (import.meta.env.VITE_SOCKET_URL) {
     return import.meta.env.VITE_SOCKET_URL
+  }
+  if (Capacitor.isNativePlatform()) {
+    return PROD_SOCKET_URL
   }
   if (import.meta.env.DEV && typeof window !== 'undefined') {
     return `http://${window.location.hostname}:3001`

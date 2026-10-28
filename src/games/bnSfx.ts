@@ -4,9 +4,9 @@ export type BnSfxKind = 'miss' | 'hit' | 'sunk'
 
 const SRC: Record<BnSfxKind, string> = {
   // CC0 Thimras (OpenGameArt): chapuzón, cañonazo, barco hundido
-  miss: '/bn/sfx/agua.ogg?v=2',
-  hit: '/bn/sfx/impacto.ogg?v=2',
-  sunk: '/bn/sfx/explosion.ogg?v=2',
+  miss: '/bn/sfx/agua.ogg?v=3',
+  hit: '/bn/sfx/impacto.ogg?v=3',
+  sunk: '/bn/sfx/explosion.ogg?v=3',
 }
 
 /** Volumen interno al nivel 10 (antes de la ganancia extra). */

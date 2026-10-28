@@ -354,7 +354,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     const tick = () => {
       if (cancelled) return
       const { from, to } = flyBetween(drawRef.current, handRef.current, sizeEl)
-      setFly({ id: `deal-${i}`, src: '/uno/back.png', from, to, ms: flyMs })
+      setFly({ id: `deal-${i}`, src: '/uno/back.jpg', from, to, ms: flyMs })
       i++
       timers.push(
         window.setTimeout(() => {
@@ -401,7 +401,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       const tick = () => {
         if (cancelled) return
         const { from, to } = flyBetween(drawRef.current, oppRef.current, sizeEl)
-        setFly({ id: `opp-draw-${i}`, src: '/uno/back.png', from, to, ms: flyMs })
+        setFly({ id: `opp-draw-${i}`, src: '/uno/back.jpg', from, to, ms: flyMs })
         i++
         timers.push(
           window.setTimeout(() => {
@@ -461,7 +461,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     const tick = () => {
       if (cancelled) return
       const card = played[i]
-      const src = card ? spriteUrl(card.sprite) : '/uno/back.png'
+      const src = card ? spriteUrl(card.sprite) : '/uno/back.jpg'
       const { from, to } = flyBetween(oppRef.current, discardRef.current, sizeEl)
       setFly({ id: `opp-play-${i}-${card?.id ?? i}`, src, from, to, ms: flyMs })
       const landed = card
@@ -843,7 +843,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
             <img
               key={i}
               className="uno-card-back"
-              src="/uno/back.png"
+              src="/uno/back.jpg"
               alt=""
               style={{ ['--i' as string]: i }}
               draggable={false}
@@ -870,7 +870,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
                   : 'Robar hasta una jugable'
             }
           >
-            <img src="/uno/back.png" alt="Mazo" draggable={false} />
+            <img src="/uno/back.jpg" alt="Mazo" draggable={false} />
             <span>{uno?.drawCount ?? 0}</span>
             {reshuffling && <em className="uno-reshuffle-tag">Barajando…</em>}
             {mustAbsorb && <em className="uno-absorb-tag">+{pendingDraw}</em>}

@@ -150,36 +150,6 @@ export function epiUserCardImage(card: EpiCard): string | null {
   return `/epidemia/cards/${card.kind}-${card.color}.jpg?v=4`
 }
 
-export type EpiSpriteCell = { col: number; row: number }
-
-const EPI_COLOR_ORDER: EpiColor[] = ['red', 'blue', 'green', 'yellow']
-
-export function epiSpriteCellForOrgan(color: EpiColor): EpiSpriteCell {
-  return { col: EPI_COLOR_ORDER.indexOf(color), row: 0 }
-}
-
-export function epiSpriteCellForCard(card: EpiCard): EpiSpriteCell {
-  if (card.kind === 'treatment' && card.treatment) {
-    const col = { steal: 0, swap: 1, glove: 2, negligence: 3, donation: 4 }[card.treatment]
-    return { col, row: 3 }
-  }
-  const col = card.color === 'wild' ? 4 : card.color ? EPI_COLOR_ORDER.indexOf(card.color) : 4
-  if (card.kind === 'virus') return { col, row: 1 }
-  if (card.kind === 'medicine') return { col, row: 2 }
-  return { col, row: 0 }
-}
-
-export const EPI_SHIELD_CELL: EpiSpriteCell = { col: 4, row: 0 }
-export const EPI_BACK_CELL: EpiSpriteCell = { col: 4, row: 3 }
-
-export function epiCardIcon(card: EpiCard): string {
-  if (card.kind === 'treatment' && card.treatment) return EPI_TREATMENT_META[card.treatment].icon
-  if (card.kind === 'virus') return '🦠'
-  if (card.kind === 'medicine') return card.color === 'wild' ? '✨' : '💊'
-  if (card.color && card.color !== 'wild') return EPI_ORGAN_META[card.color].icon
-  return '🃏'
-}
-
 export function emptyEpiBody(): EpiBody {
   return [null, null, null, null]
 }

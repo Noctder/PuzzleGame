@@ -9,11 +9,9 @@ import {
   epiCardTitle,
   epiHasColor,
   epiNeedsSlot,
-  epiSpriteCellForCard,
   epiOrganCardImage,
   epiUserCardImage,
   EPI_CARD_BACK_IMAGE,
-  type EpiSpriteCell,
   type EpiBody,
   type EpiCard,
   type EpiSlot,
@@ -32,18 +30,6 @@ type Props = {
   initialPlayerName?: string
 }
 
-export function EpiSprite({ cell, className = '' }: { cell: EpiSpriteCell; className?: string }) {
-  return (
-    <span
-      className={`epi-sprite ${className}`.trim()}
-      style={{
-        backgroundPosition: `${cell.col * 25}% ${cell.row * (100 / 3)}%`,
-      }}
-      aria-hidden
-    />
-  )
-}
-
 function slotStatus(slot: NonNullable<EpiSlot>): string {
   if (slot.infected) return 'Infectado'
   if (slot.shields >= 2) return 'Inmune'
@@ -58,7 +44,6 @@ export function EpiCardView({
   card: EpiCard
   compact?: boolean
 }) {
-  const colorClass = card.color ? `color-${card.color}` : 'color-treatment'
   const userImage = epiUserCardImage(card)
   if (userImage) {
     const isSpecial = userImage.includes('/epidemia/specials/')
@@ -71,10 +56,7 @@ export function EpiCardView({
     )
   }
   return (
-    <span className={`epi-card-art kind-${card.kind} ${colorClass} ${compact ? 'is-compact' : ''}`}>
-      <span className="epi-card-sprite">
-        <EpiSprite cell={epiSpriteCellForCard(card)} />
-      </span>
+    <span className={`epi-card-art ${compact ? 'is-compact' : ''}`}>
       <span className="epi-card-title">{epiCardTitle(card)}</span>
     </span>
   )

@@ -5953,34 +5953,6 @@
   filter: drop-shadow(0 7px 10px rgba(0, 0, 0, 0.35));
 }
 
-.epi-sprite {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-image: url('/epidemia/icons-grid.jpg');
-  background-size: 500% 400%;
-  background-repeat: no-repeat;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 18px rgba(0, 0, 0, 0.28);
-}
-
-.epi-card-sprite {
-  position: relative;
-  z-index: 1;
-  width: min(4.9rem, 68%);
-  aspect-ratio: 1;
-  flex: 0 0 auto;
-}
-
-.epi-slot-sprite {
-  width: clamp(2.6rem, 7vw, 3.7rem);
-  height: clamp(2.6rem, 7vw, 3.7rem);
-}
-
-.epi-card-art.is-compact .epi-card-sprite {
-  width: 2.7rem;
-}
-
 .epi-card-title {
   position: relative;
   z-index: 1;

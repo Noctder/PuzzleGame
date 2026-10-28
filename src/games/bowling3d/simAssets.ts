@@ -42,85 +42,147 @@ function cloneTex(src: THREE.Texture, rx: number, ry: number): THREE.Texture {
   return t
 }
 
-/** Pino procedural fiable (siempre visible); textura Diffuse si carga. */
-function makePinProto(pinDiffuse: THREE.Texture | null): THREE.Object3D {
+/**
+ * Pino con silueta de torno (perfil tipo reglamento) + barniz + franjas.
+ * Origen en el CG para alinear con Ammo (base en -PIN_CG).
+ */
+function makePinProto(_pinDiffuse: THREE.Texture | null): THREE.Object3D {
   const g = new THREE.Group()
-  const white = new THREE.MeshStandardMaterial({
-    map: pinDiffuse,
-    color: pinDiffuse ? 0xffffff : 0xf1f5f9,
-    roughness: 0.4,
-    metalness: 0.04,
+
+  // Perfil (radio, altura 0→1). Proporciones cercanas a un pino USBC.
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.02, 0.008),
+    new THREE.Vector2(0.028, 0.035),
+    new THREE.Vector2(0.042, 0.09),
+    new THREE.Vector2(0.058, 0.16),
+    new THREE.Vector2(0.066, 0.23), // vientre
+    new THREE.Vector2(0.062, 0.3),
+    new THREE.Vector2(0.05, 0.38),
+    new THREE.Vector2(0.036, 0.48),
+    new THREE.Vector2(0.026, 0.58), // cuello
+    new THREE.Vector2(0.022, 0.66),
+    new THREE.Vector2(0.024, 0.72),
+    new THREE.Vector2(0.032, 0.8), // cabeza
+    new THREE.Vector2(0.034, 0.86),
+    new THREE.Vector2(0.028, 0.93),
+    new THREE.Vector2(0.012, 0.985),
+    new THREE.Vector2(0.0, 1.0),
+  ]
+
+  const bodyGeo = new THREE.LatheGeometry(profile, 48)
+  bodyGeo.scale(1, PIN_HEIGHT, 1)
+  bodyGeo.translate(0, -PIN_CG, 0)
+  bodyGeo.computeVertexNormals()
+
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfffaf5,
+    roughness: 0.22,
+    metalness: 0.02,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.18,
   })
-  const red = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.08 })
+  const body = new THREE.Mesh(bodyGeo, bodyMat)
+  body.castShadow = true
+  body.receiveShadow = true
+  g.add(body)
 
-  // Origen en CG (PIN_CG desde la base), como el rigid body
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.05, 14), white)
-  foot.position.y = -PIN_CG + 0.025
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.055, 18, 14), white)
-  belly.scale.set(1, 1.15, 1)
-  belly.position.y = -PIN_CG + 0.12
-  const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.08, 14), white)
-  waist.position.y = -PIN_CG + 0.2
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, 0.07, 12), white)
-  neck.position.y = -PIN_CG + 0.275
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.033, 14, 12), white)
-  head.position.y = -PIN_CG + 0.335
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.007, 8, 24), red)
-  band.rotation.x = Math.PI / 2
-  band.position.y = -PIN_CG + 0.195
-
-  for (const m of [foot, belly, waist, neck, head, band]) {
-    m.castShadow = true
-    m.receiveShadow = true
-    g.add(m)
+  // Dos franjas coral en el cuello (estilo boliche clásico)
+  const bandMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe11d48,
+    roughness: 0.35,
+    metalness: 0.05,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.3,
+  })
+  const addBand = (yNorm: number, radius: number, tube = 0.0045) => {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, tube, 10, 40),
+      bandMat,
+    )
+    ring.rotation.x = Math.PI / 2
+    ring.position.y = -PIN_CG + yNorm * PIN_HEIGHT
+    ring.castShadow = true
+    g.add(ring)
   }
-  // Escala final ≈ PIN_HEIGHT
-  const box = new THREE.Box3().setFromObject(g)
-  const h = box.max.y - box.min.y
-  if (h > 1e-6) g.scale.setScalar(PIN_HEIGHT / h)
+  addBand(0.62, 0.0255)
+  addBand(0.68, 0.024)
+
   return g
 }
 
+/**
+ * Bola azul brillante con 3 ollitos (2 dedos + pulgar), orientados hacia
+ * la cámara/jugador para que se lean al apuntar.
+ */
 function makeBallProto(): THREE.Object3D {
   const g = new THREE.Group()
+  const R = BALL_RADIUS
   const mat = new THREE.MeshPhysicalMaterial({
     color: 0x1d4ed8,
-    roughness: 0.22,
-    metalness: 0.18,
+    roughness: 0.18,
+    metalness: 0.22,
     clearcoat: 1,
-    clearcoatRoughness: 0.12,
+    clearcoatRoughness: 0.1,
   })
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 36, 28), mat)
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 36), mat)
   sphere.castShadow = true
-  const holeMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.95 })
-  const holeGeo = new THREE.CylinderGeometry(BALL_RADIUS * 0.11, BALL_RADIUS * 0.11, BALL_RADIUS * 0.5, 12)
-  const mk = (x: number, z: number) => {
-    const h = new THREE.Mesh(holeGeo, holeMat)
-    h.position.set(x, BALL_RADIUS * 0.52, z)
-    return h
+  g.add(sphere)
+
+  const holeMat = new THREE.MeshStandardMaterial({
+    color: 0x020617,
+    roughness: 0.95,
+    metalness: 0,
+  })
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.55,
+    metalness: 0.1,
+  })
+
+  // Direcciones unitarias: triángulo clásico de agarre (cara +Y/+Z hacia el jugador)
+  const dirs = [
+    new THREE.Vector3(0.28, 0.78, 0.55).normalize(), // dedo
+    new THREE.Vector3(-0.28, 0.78, 0.55).normalize(), // dedo
+    new THREE.Vector3(0.0, 0.42, 0.9).normalize(), // pulgar
+  ]
+  const holeR = R * 0.09
+  const depth = R * 0.62
+  const holeGeo = new THREE.CylinderGeometry(holeR * 0.92, holeR, depth, 18)
+  const yUp = new THREE.Vector3(0, 1, 0)
+  const zUp = new THREE.Vector3(0, 0, 1)
+
+  for (const dir of dirs) {
+    const hole = new THREE.Mesh(holeGeo, holeMat)
+    // Centro del cilindro un poco dentro de la esfera
+    hole.position.copy(dir).multiplyScalar(R - depth * 0.38)
+    hole.quaternion.setFromUnitVectors(yUp, dir)
+    hole.castShadow = true
+    g.add(hole)
+
+    // Borde del ollito (lectura clara desde lejos)
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(holeR * 1.02, holeR * 0.09, 8, 22), rimMat)
+    rim.position.copy(dir).multiplyScalar(R * 0.985)
+    rim.quaternion.setFromUnitVectors(zUp, dir)
+    g.add(rim)
   }
-  g.add(sphere, mk(BALL_RADIUS * 0.2, BALL_RADIUS * 0.16), mk(BALL_RADIUS * 0.2, -BALL_RADIUS * 0.16), mk(-BALL_RADIUS * 0.16, 0))
+
   return g
 }
 
 export async function loadSimProtos(): Promise<SimProtos> {
   const loader = new THREE.TextureLoader()
   const textures = {
-    floor: loadTexture(loader, 'sim/textures/floor.png', 1, 1),
+    floor: loadTexture(loader, 'sim/textures/floor.jpg', 1, 1),
     wood: loadTexture(loader, 'sim/textures/wood.jpg', 1, 1),
     wall: loadTexture(loader, 'sim/textures/wall10.jpg', 1, 1),
     ceiling: loadTexture(loader, 'sim/textures/ceiling.jpg', 1, 1),
     panel: loadTexture(loader, 'sim/textures/109.jpg', 1, 1),
     pinDiffuse: null as THREE.Texture | null,
   }
-  try {
-    textures.pinDiffuse = loadTexture(loader, 'sim/pins/Diffuse.png', 1, 1)
-  } catch {
-    textures.pinDiffuse = null
-  }
 
   return {
-    pinProto: makePinProto(textures.pinDiffuse),
+    pinProto: makePinProto(null),
     ballProto: makeBallProto(),
     textures,
   }

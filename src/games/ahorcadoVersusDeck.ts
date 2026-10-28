@@ -39,7 +39,7 @@ export const AH_VERSUS_DECK: AhVersusCard[] = [
   { id: 'coche', word: 'COCHE', hint: 'Objeto', image: '/ah/coche.jpg' },
   { id: 'avion', word: 'AVION', hint: 'Objeto', image: '/ah/avion.jpg' },
   { id: 'barco', word: 'BARCO', hint: 'Objeto', image: '/ah/barco.jpg' },
-  { id: 'bici', word: 'BICICLETA', hint: 'Objeto', image: '/ah/bici.jpg' },
+  { id: 'bici', word: 'BICI', hint: 'Objeto', image: '/ah/bici.jpg' },
   { id: 'tren', word: 'TREN', hint: 'Objeto', image: '/ah/tren.jpg' },
   { id: 'futbol', word: 'FUTBOL', hint: 'Juego', image: '/ah/futbol.jpg' },
   { id: 'guitarra', word: 'GUITARRA', hint: 'Objeto', image: '/ah/guitarra.jpg' },

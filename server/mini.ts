@@ -15,12 +15,17 @@ import { WYR_QUESTIONS } from '../src/games/wyrQuestions'
 
 import type { UnoState } from '../src/games/unoLogic'
 import type { EpiState } from '../src/games/epidemiaLogic'
+import type { BowlState } from '../src/games/bowlingLogic'
 import type { AhMode, AhState } from '../src/games/ahorcadoLogic'
 import { emptyUno, publicUno } from './uno'
 import { emptyEpidemia, publicEpidemia } from './epidemia'
+import { emptyBowling, publicBowling } from './bowling'
 import { emptyAhorcado, publicAhorcado } from './ahorcado'
 
-export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi' | 'ah' | 'waitingRejoin'> & {
+export type MiniRoom = Omit<
+  MiniRoomSnapshot,
+  'bn' | 'uno' | 'epi' | 'bowl' | 'ah' | 'waitingRejoin'
+> & {
   sockets: Map<string, string>
   /** Estado completo de batalla naval (con flotas ocultas) */
   bnFull?: BnState
@@ -28,6 +33,8 @@ export type MiniRoom = Omit<MiniRoomSnapshot, 'bn' | 'uno' | 'epi' | 'ah' | 'wai
   unoFull?: UnoState
   /** Estado completo de ¡Epidemia! (manos ocultas) */
   epiFull?: EpiState
+  /** Boliche */
+  bowlFull?: BowlState
   /** Ahorcado: la palabra secreta vive aquí */
   ahFull?: AhState
   /**
@@ -140,6 +147,7 @@ export function initKindState(
       bnFull: undefined,
       unoFull: undefined,
       epiFull: undefined,
+      bowlFull: undefined,
       ahFull: undefined,
       wyr: undefined,
     }
@@ -150,6 +158,7 @@ export function initKindState(
       c4: undefined,
       unoFull: undefined,
       epiFull: undefined,
+      bowlFull: undefined,
       ahFull: undefined,
       wyr: undefined,
     }
@@ -160,6 +169,7 @@ export function initKindState(
       c4: undefined,
       bnFull: undefined,
       epiFull: undefined,
+      bowlFull: undefined,
       ahFull: undefined,
       wyr: undefined,
     }
@@ -170,6 +180,18 @@ export function initKindState(
       c4: undefined,
       bnFull: undefined,
       unoFull: undefined,
+      bowlFull: undefined,
+      ahFull: undefined,
+      wyr: undefined,
+    }
+  }
+  if (kind === 'bowling') {
+    return {
+      bowlFull: emptyBowling(players),
+      c4: undefined,
+      bnFull: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
       ahFull: undefined,
       wyr: undefined,
     }
@@ -182,6 +204,7 @@ export function initKindState(
       bnFull: undefined,
       unoFull: undefined,
       epiFull: undefined,
+      bowlFull: undefined,
       wyr: undefined,
     }
   }
@@ -191,6 +214,7 @@ export function initKindState(
     c4: undefined,
     unoFull: undefined,
     epiFull: undefined,
+    bowlFull: undefined,
     ahFull: undefined,
   }
 }
@@ -502,20 +526,64 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
   if (room.kind === 'battleship' && viewerId) {
     snap = publicBattleship(room, viewerId)
   } else if (room.kind === 'uno' && viewerId && room.unoFull) {
-    const { sockets: _s, bnFull: _b, unoFull, epiFull: _e, ahFull: _a, vacantSeat: _v, ...rest } =
-      room
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull,
+      epiFull: _e,
+      bowlFull: _o,
+      ahFull: _a,
+      vacantSeat: _v,
+      ...rest
+    } = room
     snap = { ...rest, uno: publicUno(unoFull, viewerId) }
   } else if (room.kind === 'epidemia' && viewerId && room.epiFull) {
-    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull, ahFull: _a, vacantSeat: _v, ...rest } =
-      room
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull,
+      bowlFull: _o,
+      ahFull: _a,
+      vacantSeat: _v,
+      ...rest
+    } = room
     snap = { ...rest, epi: publicEpidemia(epiFull, viewerId) }
+  } else if (room.kind === 'bowling' && room.bowlFull) {
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull: _e,
+      bowlFull,
+      ahFull: _a,
+      vacantSeat: _v,
+      ...rest
+    } = room
+    snap = { ...rest, bowl: publicBowling(bowlFull) }
   } else if (room.kind === 'ahorcado' && room.ahFull) {
-    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ahFull, vacantSeat: _v, ...rest } =
-      room
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull: _e,
+      bowlFull: _o,
+      ahFull,
+      vacantSeat: _v,
+      ...rest
+    } = room
     snap = { ...rest, ah: publicAhorcado(ahFull, viewerId) }
   } else {
-    const { sockets: _s, bnFull: _b, unoFull: _u, epiFull: _e, ahFull: _a, vacantSeat: _v, ...rest } =
-      room
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull: _e,
+      bowlFull: _o,
+      ahFull: _a,
+      vacantSeat: _v,
+      ...rest
+    } = room
     snap =
       room.kind === 'wyr' && room.wyr
         ? { ...rest, wyr: publicWyr(room.wyr, viewerId) }

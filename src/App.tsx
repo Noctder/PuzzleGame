@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ConnectionSplash } from './components/ConnectionSplash'
 import { MainMenu } from './components/MainMenu'
+import { PortraitLock } from './components/PortraitLock'
+import { useOrientation } from './hooks/useOrientation'
 import type { GameId } from './games/catalog'
 import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
 import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
 import { AhorcadoApp } from './games/AhorcadoApp'
 import { EpidemiaApp } from './games/EpidemiaApp'
+import { BowlingApp } from './games/BowlingApp'
 import { PuzzleApp } from './games/PuzzleApp'
 import { UnoApp } from './games/UnoApp'
 import { WyrApp } from './games/WyrApp'
@@ -20,6 +23,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   wyr: 'wyr',
   uno: 'uno',
   epidemia: 'epidemia',
+  bowling: 'bowling',
   ahorcado: 'ahorcado',
 }
 
@@ -115,10 +119,13 @@ export default function App() {
     boot && KIND_TO_GAME[boot.room.kind] === id ? boot : null
 
   const showBootSplash = !connected && !everOnline
+  const { orientation, compact } = useOrientation()
+  const lockLandscape = compact && orientation === 'landscape'
 
   return (
     <div className="app">
       {showBootSplash && <ConnectionSplash waitedSec={waitedSec} />}
+      {lockLandscape && <PortraitLock />}
       {!connected && everOnline && (
         <div className="banner">Reconectando con el servidor…</div>
       )}
@@ -185,6 +192,15 @@ export default function App() {
           onBack={backToMenu}
           initialRoom={bootFor('epidemia')?.room}
           initialPlayerName={bootFor('epidemia')?.playerName}
+        />
+      )}
+      {game === 'bowling' && (
+        <BowlingApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('bowling')?.room}
+          initialPlayerName={bootFor('bowling')?.playerName}
         />
       )}
       {game === 'ahorcado' && (

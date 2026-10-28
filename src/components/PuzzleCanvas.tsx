@@ -23,7 +23,6 @@ import {
   rotateGroup,
 } from '../puzzle/snap'
 import { RoomMenu } from './RoomMenu'
-import { RotateHint } from './RotateHint'
 
 type Props = {
   room: RoomSnapshot
@@ -83,7 +82,6 @@ export function PuzzleCanvas({
   const [ready, setReady] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [changeRequestId, setChangeRequestId] = useState(0)
-  const [allowPortrait, setAllowPortrait] = useState(false)
   const [viewSize, setViewSize] = useState({ w: 360, h: 640 })
   const { orientation, isPortraitMobile } = useOrientation()
   const dragRef = useRef<DragState | null>(null)
@@ -781,12 +779,6 @@ export function PuzzleCanvas({
     onReleasePieces(groupIds)
   }
 
-  const showRotateHint = isPortraitMobile && !allowPortrait
-
-  useEffect(() => {
-    if (orientation === 'landscape') setAllowPortrait(false)
-  }, [orientation])
-
   const canvasW = isPortraitMobile && portraitLayout ? portraitLayout.viewW : room.boardWidth
   const canvasH = isPortraitMobile && portraitLayout ? portraitLayout.viewH : room.boardHeight
 
@@ -844,8 +836,6 @@ export function PuzzleCanvas({
           onPointerCancel={endDrag}
         />
       </div>
-
-      {showRotateHint && <RotateHint onContinue={() => setAllowPortrait(true)} />}
 
       {room.completed && (
         <div className="win-banner" role="dialog" aria-label="Puzzle completado">

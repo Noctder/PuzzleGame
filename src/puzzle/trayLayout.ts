@@ -44,6 +44,7 @@ type Slot = { x: number; y: number }
 
 /**
  * Genera huecos en rejilla sin solapar cajas de piezas (izq/der en landscape).
+ * Garantiza centros fuera del armado (si no, en móvil no entran a la bandeja).
  */
 export function computeSideTraySlots(
   count: number,
@@ -73,14 +74,18 @@ export function computeSideTraySlots(
   const wide = boardWidth / boardHeight >= 1.35
   const canSides = wide && leftBandW >= pw * 0.85 && rightBandW >= pw * 0.85
 
-  if (!canSides) {
-    return computeEdgeSlots(count, room, minX, minY, maxX, maxY, originY, targetH, gap)
+  let slots: Slot[]
+  if (canSides) {
+    const half = Math.ceil(count / 2)
+    const left = packBand(half, minX, leftBandW, minY, maxY, pw, ph)
+    const right = packBand(count - half, Math.max(minX, rightMinX), rightBandW, minY, maxY, pw, ph)
+    slots = [...left, ...right]
+  } else {
+    slots = computeEdgeSlots(count, room, minX, minY, maxX, maxY, originX, originY, targetW, targetH, gap)
   }
 
-  const half = Math.ceil(count / 2)
-  const left = packBand(half, minX, leftBandW, minY, maxY, pw, ph)
-  const right = packBand(count - half, Math.max(minX, rightMinX), rightBandW, minY, maxY, pw, ph)
-  return [...left, ...right]
+  // Fácil / márgenes estrechos: el packer inferior puede dejar centros sobre el armado
+  return slots.map((s, i) => nudgeSlotOffAssembly(s, i, count, room, minX, minY, maxX, maxY))
 }
 
 function packBand(
@@ -134,32 +139,105 @@ function computeEdgeSlots(
   minY: number,
   maxX: number,
   maxY: number,
+  originX: number,
   originY: number,
+  targetW: number,
   targetH: number,
   gap: number,
 ): Slot[] {
   const pw = room.pieceWidth
   const ph = room.pieceHeight
   const bottomMinY = originY + targetH + gap
-  const y0 = Math.max(minY, bottomMinY)
-  const bandW = maxX - minX
-  const bandH = Math.max(ph, maxY - y0)
-  const maxCols = Math.max(1, Math.floor(bandW / pw))
-  const maxRows = Math.max(1, Math.floor(bandH / ph) + 1)
-  let cols = Math.min(maxCols, Math.max(1, Math.ceil(count / maxRows)))
-  const rows = Math.ceil(count / cols)
-  const strideX = bandW / cols
-  const strideY = rows <= 1 ? 0 : bandH / (rows - 1)
-  const slots: Slot[] = []
-  for (let i = 0; i < count; i++) {
-    const c = i % cols
-    const r = Math.floor(i / cols)
-    slots.push({
-      x: clamp(minX + c * strideX + Math.max(0, (strideX - pw) / 2), minX, maxX),
-      y: clamp(y0 + r * strideY, minY, maxY),
-    })
+  // Solo usar franja inferior si cabe de verdad (si no, clamp mete piezas EN el armado)
+  const bottomFits = bottomMinY <= maxY && maxY - bottomMinY >= ph * 0.15
+
+  if (bottomFits) {
+    const y0 = bottomMinY
+    const bandW = Math.max(pw, maxX - minX)
+    const bandH = Math.max(ph, maxY - y0)
+    const maxCols = Math.max(1, Math.floor(bandW / Math.max(pw * 0.55, 1)))
+    const maxRows = Math.max(1, Math.floor(bandH / Math.max(ph * 0.55, 1)) + 1)
+    const cols = Math.min(maxCols, Math.max(1, Math.ceil(count / maxRows)))
+    const rows = Math.ceil(count / cols)
+    const strideX = bandW / cols
+    const strideY = rows <= 1 ? 0 : bandH / Math.max(1, rows - 1)
+    const slots: Slot[] = []
+    for (let i = 0; i < count; i++) {
+      const c = i % cols
+      const r = Math.floor(i / cols)
+      slots.push({
+        x: clamp(minX + c * strideX + Math.max(0, (strideX - pw) / 2), minX, maxX),
+        y: clamp(y0 + r * strideY, minY, maxY),
+      })
+    }
+    return slots
   }
-  return slots
+
+  // Sin hueco abajo (p. ej. Fácil con piezas grandes): amontonar izq/der fuera del armado
+  const half = Math.ceil(count / 2)
+  const leftW = Math.max(pw * 0.25, Math.min(maxX, originX - gap - pw) - minX)
+  const rightX0 = Math.max(minX, originX + targetW + gap)
+  const rightW = Math.max(pw * 0.25, maxX - rightX0)
+  const left = packBand(half, minX, Math.max(leftW, 1), minY, maxY, pw, ph)
+  const right = packBand(count - half, rightX0, Math.max(rightW, 1), minY, maxY, pw, ph)
+  return [...left, ...right]
+}
+
+/** Empuja un hueco para que el centro de la pieza quede fuera del rectángulo de armado. */
+function nudgeSlotOffAssembly(
+  slot: Slot,
+  index: number,
+  count: number,
+  room: RoomGeom,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): Slot {
+  const { pieceWidth: pw, pieceHeight: ph, boardWidth, boardHeight, cols, rows } = room
+  const { originX, originY, targetW, targetH } = getBoardOrigin(
+    boardWidth,
+    boardHeight,
+    cols,
+    rows,
+    pw,
+    ph,
+  )
+  const m = Math.max(pw, ph) * 0.08
+  const cx = slot.x + pw / 2
+  const cy = slot.y + ph / 2
+  const on =
+    cx >= originX - m &&
+    cx <= originX + targetW + m &&
+    cy >= originY - m &&
+    cy <= originY + targetH + m
+  if (!on) return slot
+
+  const preferLeft = index < Math.ceil(count / 2)
+  let x = preferLeft ? minX : maxX
+  let y = clamp(slot.y, minY, maxY)
+  // Si aún el centro entra (pieza enorme), subir o bajar al borde
+  const ncx = x + pw / 2
+  const ncy = y + ph / 2
+  const stillOn =
+    ncx >= originX - m &&
+    ncx <= originX + targetW + m &&
+    ncy >= originY - m &&
+    ncy <= originY + targetH + m
+  if (stillOn) {
+    const topY = clamp(originY - m - ph / 2 - 2, minY, maxY)
+    const botY = clamp(originY + targetH + m - ph / 2 + 2, minY, maxY)
+    y = Math.abs(ncy - (originY + targetH / 2)) < targetH / 4 ? topY : botY
+    // Elegir el que deje el centro más fuera
+    const topCy = topY + ph / 2
+    const botCy = botY + ph / 2
+    const topOut = topCy < originY - m || topCy > originY + targetH + m
+    const botOut = botCy < originY - m || botCy > originY + targetH + m
+    if (topOut && !botOut) y = topY
+    else if (botOut && !topOut) y = botY
+    else y = preferLeft ? topY : botY
+  }
+  return { x: clamp(x, minX, maxX), y: clamp(y, minY, maxY) }
 }
 
 function isStrictlyOnBoard(piece: PieceState, room: RoomGeom): boolean {

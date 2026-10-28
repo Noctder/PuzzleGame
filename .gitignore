@@ -19,3 +19,5 @@ __pycache__
 *.pyc
 .vscode
 .idea
+# APKs locales de prueba (no versionar; se regeneran al exportar)
+*.apk

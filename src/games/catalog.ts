@@ -5,6 +5,7 @@ export type GameId =
   | 'wyr'
   | 'uno'
   | 'epidemia'
+  | 'bowling'
   | 'ahorcado'
 
 export type GameInfo = {
@@ -65,6 +66,14 @@ export const GAMES: GameInfo[] = [
     tag: 'Cartas · versus',
     ready: true,
     accent: 'accent-epidemia',
+  },
+  {
+    id: 'bowling',
+    title: 'Boliche',
+    blurb: 'Desliza la bola, tira strikes y spares. Gana quien sume más en 10 frames.',
+    tag: 'Rápido · versus',
+    ready: true,
+    accent: 'accent-bowling',
   },
   {
     id: 'ahorcado',

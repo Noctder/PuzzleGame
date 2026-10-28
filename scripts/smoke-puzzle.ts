@@ -3,7 +3,11 @@
  * Ejecutar: npx tsx scripts/smoke-puzzle.ts
  */
 import assert from 'node:assert/strict'
-import { ensureTrayOrder, isolateConnectedGroup } from '../src/puzzle/portraitLayout.ts'
+import {
+  ensureTrayOrder,
+  isolateConnectedGroup,
+  isOnAssemblyStrict,
+} from '../src/puzzle/portraitLayout.ts'
 import { isPuzzleComplete, resolveAfterDrop } from '../src/puzzle/snap.ts'
 import {
   captureTrayHomes,
@@ -90,5 +94,27 @@ assert.ok(
   posKeys.size >= 60,
   `esperaba ≥60 posiciones distintas en bandeja, hay ${posKeys.size}`,
 )
+
+// Fácil 3×3 en canvas tipo tablet: ninguna pieza libre sobre el armado
+// (si no, en móvil solo se ven ~3 en la bandeja y el resto “fuera”)
+{
+  const easyRoom = {
+    boardWidth: 1188,
+    boardHeight: 880,
+    cols: 3,
+    rows: 3,
+    pieceWidth: 210,
+    pieceHeight: 210,
+  }
+  for (const seed of [0, 1, 7, 42, 99]) {
+    const easy = scatterPiecesNeat(3, 3, 1188, 880, 210, 210, seed)
+    const onBoard = easy.filter((p) => isOnAssemblyStrict(p, easyRoom))
+    assert.equal(
+      onBoard.length,
+      0,
+      `fácil seed ${seed}: ${onBoard.length} piezas sobre el armado`,
+    )
+  }
+}
 
 console.log('ok lógica puzzle')

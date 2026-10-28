@@ -1,9 +1,17 @@
 import type { PlayerInfo } from '../types'
 
-export type MiniKind = 'connect4' | 'battleship' | 'wyr' | 'uno' | 'epidemia' | 'ahorcado'
+export type MiniKind =
+  | 'connect4'
+  | 'battleship'
+  | 'wyr'
+  | 'uno'
+  | 'epidemia'
+  | 'bowling'
+  | 'ahorcado'
 
 export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
 export type { EpiPublicState, EpiCard, EpiColor } from './epidemiaLogic'
+export type { BowlPublicState } from './bowlingLogic'
 export type { AhPublicState } from './ahorcadoLogic'
 
 export type MiniLobbySnapshot = {
@@ -126,6 +134,8 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
   uno?: import('./unoLogic').UnoPublicState
   /** Vista filtrada de ¡Epidemia! */
   epi?: import('./epidemiaLogic').EpiPublicState
+  /** Boliche (estado público) */
+  bowl?: import('./bowlingLogic').BowlPublicState
   /** Ahorcado (coop o versus; vista filtrada por jugador) */
   ah?: import('./ahorcadoLogic').AhPublicState
 }
@@ -200,6 +210,18 @@ export type MiniClientToServer = {
   }) => void
   epiDiscard: (payload: { cardIds: string[] }) => void
   epiRematch: () => void
+  bowlThrow: (payload: {
+    aim: number
+    power: number
+    hook?: number
+    knocked?: number
+    standingAfter?: boolean[]
+    gutter?: boolean
+    releasePosition?: number
+    releaseVelocity?: number
+    releaseAngle?: number
+  }) => void
+  bowlRematch: () => void
   ahGuess: (payload: { letter: string }) => void
   ahPickCard: (payload: { cardId: string }) => void
   /** Solo anfitrión; puede cambiar modo en la revancha */

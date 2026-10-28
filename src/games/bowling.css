@@ -1,0 +1,781 @@
+/* ——— Boliche: pista real (approach + línea + canaletas + distancia) ——— */
+.game-card.accent-bowling {
+  border-left-color: #38bdf8;
+}
+
+.brand-shell.theme-bowling {
+  background: linear-gradient(180deg, #1a1410 0%, #0f172a 100%);
+}
+
+.mini-game.bowl-theme {
+  background: linear-gradient(180deg, #1c1510 0%, #121018 45%, #0b1020 100%);
+  color: #f8fafc;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.bowl-theme .mini-rules-btn {
+  padding: 0.28rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.bowl-theme .toolbar-right .player-chip {
+  display: none;
+}
+
+.bowl-wrap {
+  flex: 1;
+  min-height: 0;
+  width: min(520px, 100%);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.3rem 0.5rem 0.55rem;
+}
+
+.bowl-hud {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  align-items: stretch;
+  z-index: 3;
+}
+
+.bowl-player-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: linear-gradient(165deg, rgba(22, 28, 42, 0.92), rgba(8, 10, 18, 0.88));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 0.4rem 0.45rem 0.45rem;
+  backdrop-filter: blur(8px);
+  min-width: 0;
+}
+
+.bowl-player-hud.is-active {
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2), 0 8px 22px rgba(2, 8, 24, 0.35);
+}
+
+.bowl-player-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.bowl-avatar {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  border: 2px solid #38bdf8;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.72rem;
+  background: linear-gradient(160deg, #334155, #1e293b);
+  flex: 0 0 auto;
+}
+
+.bowl-player-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.72rem;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bowl-total {
+  --bowl-accent: #38bdf8;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 2.6rem;
+  padding: 0.18rem 0.45rem 0.2rem;
+  border-radius: 10px;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--bowl-accent) 55%, #0f172a), color-mix(in srgb, var(--bowl-accent) 22%, #020617));
+  border: 1px solid color-mix(in srgb, var(--bowl-accent) 70%, #fff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 4px 12px color-mix(in srgb, var(--bowl-accent) 35%, transparent);
+  line-height: 1;
+}
+
+.bowl-total-label {
+  font-size: 0.48rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.bowl-total-value {
+  font-size: 0.95rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  letter-spacing: -0.02em;
+}
+
+.bowl-mini-frames {
+  display: flex;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.bowl-mini-frame {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.82);
+  min-width: 0;
+  flex: 1;
+}
+
+.bowl-mini-frame.is-tenth {
+  flex: 1.35;
+}
+
+.bowl-mini-frame em {
+  display: block;
+  text-align: center;
+  font-style: normal;
+  font-size: 0.52rem;
+  opacity: 0.65;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  line-height: 1.2;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.bowl-mini-cells {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 1.1rem;
+}
+
+.bowl-mini-frame.is-tenth .bowl-mini-cells {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.bowl-mini-cells b {
+  font-weight: 700;
+  font-size: 0.68rem;
+  text-align: center;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0.16rem 0.08rem;
+  min-height: 1.1rem;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.bowl-mini-cells b:last-child {
+  border-right: 0;
+}
+
+/* Escena: pin deck lejos → pista → approach cerca */
+.bowl-stage {
+  position: relative;
+  flex: 1;
+  min-height: min(64vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  background: #0a0e18;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 16px 36px rgba(0, 0, 0, 0.45);
+}
+
+.bowl-stage.is-active {
+  cursor: grab;
+}
+
+.bowl-stage.is-active:active {
+  cursor: grabbing;
+}
+
+.bowl-stage.warn-gutter .bowl-gutter.is-hot {
+  background: linear-gradient(180deg, #450a0a, #1c1917);
+  box-shadow: inset 0 0 20px rgba(239, 68, 68, 0.35);
+}
+
+/* Pinos lejos (arriba, pequeños) */
+.bowl-pin-deck {
+  position: relative;
+  flex: 0 0 22%;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.18), transparent 55%),
+    linear-gradient(180deg, #2a211c, #1a1512);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.45);
+  z-index: 2;
+}
+
+.bowl-back-panels {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 6%;
+  height: 36%;
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: 0.3rem;
+  pointer-events: none;
+}
+
+.bowl-back-panels i {
+  border-radius: 8px;
+  background: linear-gradient(145deg, rgba(251, 191, 36, 0.4), rgba(120, 80, 20, 0.55));
+  border: 1px solid rgba(253, 230, 138, 0.3);
+}
+
+.bowl-back-panels i.is-mid {
+  background:
+    radial-gradient(circle at 50% 60%, #1d4ed8 0 28%, transparent 29%),
+    linear-gradient(145deg, rgba(251, 191, 36, 0.45), rgba(120, 80, 20, 0.55));
+}
+
+.bowl-pins {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: 28%;
+  bottom: 4%;
+}
+
+.bowl-pin {
+  position: absolute;
+  width: 0.95rem;
+  height: 1.7rem;
+  transition: opacity 0.2s ease;
+}
+
+.bowl-pin-body {
+  position: absolute;
+  inset: 0 10% 6% 10%;
+  border-radius: 45% 45% 38% 38%;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.12), transparent 40%, transparent 60%, rgba(0, 0, 0, 0.1)),
+    linear-gradient(180deg, #fff 0%, #f1f5f9 55%, #cbd5e1 100%);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4);
+}
+
+.bowl-pin-body::before {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 28%;
+  height: 0.14rem;
+  background: #ef4444;
+  box-shadow: 0 0.2rem 0 #ef4444;
+  border-radius: 1px;
+}
+
+.bowl-pin.is-down {
+  opacity: 0;
+  transform: translate(-50%, 8px) rotate(55deg) scale(0.6) !important;
+}
+
+.bowl-pin.is-falling.is-down {
+  animation: bowl-pin-fall 0.55s ease-out forwards;
+}
+
+@keyframes bowl-pin-fall {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(0) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 14px) rotate(70deg) scale(0.55);
+  }
+}
+
+/* Alley: canaletas + madera con perspectiva trapezoidal */
+.bowl-alley {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 14% 1fr 14%;
+  z-index: 1;
+}
+
+.bowl-gutter {
+  position: relative;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      #0b1220 0 8px,
+      #111827 8px 16px
+    ),
+    linear-gradient(90deg, #020617, #1e293b);
+  border-inline: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bowl-gutter span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: rgba(125, 211, 252, 0.55);
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+}
+
+.bowl-gutter.is-left {
+  border-right-width: 3px;
+  box-shadow:
+    inset -6px 0 16px rgba(0, 0, 0, 0.5),
+    inset 0 0 24px rgba(0, 0, 0, 0.75);
+}
+
+.bowl-gutter.is-right {
+  border-left-width: 3px;
+  box-shadow:
+    inset 6px 0 16px rgba(0, 0, 0, 0.5),
+    inset 0 0 24px rgba(0, 0, 0, 0.75);
+}
+
+.bowl-lane {
+  position: relative;
+  overflow: hidden;
+  background: #b8956a;
+  /* Perspectiva: más estrecho arriba (lejos) */
+  clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%);
+}
+
+.bowl-lane-wood {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent 10%, transparent 90%, rgba(0, 0, 0, 0.22)),
+    repeating-linear-gradient(
+      90deg,
+      #c9a97a 0px,
+      #d8b890 11px,
+      #b98d5e 12px,
+      #d2ae7f 22px
+    );
+}
+
+.bowl-lane-shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    transparent 25%,
+    transparent 75%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  pointer-events: none;
+}
+
+.bowl-arrows {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: 42%;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.bowl-arrows i {
+  width: 0;
+  height: 0;
+  border-left: 0.4rem solid transparent;
+  border-right: 0.4rem solid transparent;
+  border-bottom: 0.75rem solid rgba(78, 48, 22, 0.7);
+}
+
+.bowl-foul-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.28rem;
+  background: repeating-linear-gradient(
+    90deg,
+    #f8fafc 0 10px,
+    #dc2626 10px 20px
+  );
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.35),
+    0 -6px 16px rgba(220, 38, 38, 0.25);
+  z-index: 4;
+}
+
+.bowl-foul-line span {
+  position: absolute;
+  left: 50%;
+  bottom: 0.35rem;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fecaca;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+
+/* Approach: DETRÁS de la línea de falta */
+.bowl-approach {
+  position: relative;
+  flex: 0 0 26%;
+  background:
+    linear-gradient(180deg, #3f2f24 0%, #2a211c 40%, #1c1612 100%);
+  border-top: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 0.85rem;
+  box-shadow: inset 0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+.bowl-approach-label {
+  position: absolute;
+  top: 0.35rem;
+  margin: 0;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(253, 186, 116, 0.75);
+}
+
+.bowl-ball {
+  position: absolute;
+  left: 50%;
+  bottom: 3.5%;
+  width: 4.2rem;
+  height: 4.2rem;
+  margin-left: -2.1rem;
+  transform: translateX(calc(var(--aim, 0) * 4.8rem));
+  transition: transform 0.06s linear;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.bowl-ball-sphere {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, #7dd3fc 0%, #0ea5e9 38%, #0369a1 72%, #0c4a6e 100%);
+  box-shadow:
+    inset -10px -14px 22px rgba(0, 0, 0, 0.35),
+    inset 8px 10px 16px rgba(255, 255, 255, 0.25),
+    0 10px 22px rgba(0, 0, 0, 0.45);
+}
+
+.bowl-ball-sphere .hole {
+  position: absolute;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #334155, #020617);
+}
+
+.bowl-ball-sphere .h1 {
+  left: 38%;
+  top: 28%;
+}
+.bowl-ball-sphere .h2 {
+  left: 52%;
+  top: 34%;
+}
+.bowl-ball-sphere .h3 {
+  left: 42%;
+  top: 42%;
+}
+
+.bowl-ball-shadow {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -0.3rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  filter: blur(3px);
+}
+
+/* Recorrido largo en % del stage: approach → línea → pista → pinos */
+.bowl-ball.is-throw {
+  animation: bowl-roll-lane 2.1s cubic-bezier(0.22, 0.12, 0.2, 1) forwards;
+}
+
+.bowl-ball.is-gutter {
+  animation: bowl-roll-gutter 2.1s cubic-bezier(0.22, 0.12, 0.35, 1) forwards;
+}
+
+@keyframes bowl-roll-lane {
+  0% {
+    bottom: 3.5%;
+    transform: translateX(calc(var(--aim, 0) * 4.8rem)) scale(1);
+    opacity: 1;
+  }
+  14% {
+    /* Cruza la línea de falta (~26% approach) */
+    bottom: 26%;
+    transform: translateX(calc(var(--aim, 0) * 3.6rem)) scale(0.88);
+  }
+  55% {
+    bottom: 52%;
+    transform: translateX(calc(var(--aim, 0) * 1.6rem)) scale(0.52);
+  }
+  82% {
+    bottom: 74%;
+    transform: translateX(calc(var(--aim, 0) * 0.5rem)) scale(0.3);
+    opacity: 1;
+  }
+  100% {
+    bottom: 82%;
+    transform: translateX(calc(var(--aim, 0) * 0.15rem)) scale(0.18);
+    opacity: 0;
+  }
+}
+
+@keyframes bowl-roll-gutter {
+  0% {
+    bottom: 3.5%;
+    transform: translateX(calc(var(--aim, 0) * 4.8rem)) scale(1);
+    opacity: 1;
+  }
+  18% {
+    bottom: 28%;
+    transform: translateX(calc(var(--aim, 0) * 5.5rem)) scale(0.85);
+  }
+  50% {
+    bottom: 48%;
+    transform: translateX(calc(var(--aim, 0) * 8.5rem)) scale(0.45);
+    opacity: 0.85;
+  }
+  100% {
+    bottom: 62%;
+    transform: translateX(calc(var(--aim, 0) * 10rem)) scale(0.28);
+    opacity: 0;
+  }
+}
+
+.bowl-power {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 28%;
+  width: 0.55rem;
+  height: 28%;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+  z-index: 8;
+}
+
+.bowl-power i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #fde68a, #38bdf8 55%, #0284c7);
+}
+
+/* Mensajes encima de la pista (no en el centro del canvas) */
+.bowl-status-bar {
+  flex: 0 0 auto;
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.15rem 0.25rem 0.35rem;
+}
+
+.bowl-status-msg {
+  max-width: 100%;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-weight: 750;
+  font-size: 0.84rem;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.bowl-status-msg.is-wait {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+}
+
+.bowl-status-msg.is-flash {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #dcfce7;
+}
+
+.bowl-status-msg.is-gutter {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.bowl-status-msg.is-busy {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+}
+
+.bowl-status-msg.is-turn {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #ede9fe;
+}
+
+.bowl-status-msg.is-idle {
+  background: transparent;
+  border-color: transparent;
+}
+
+.bowl-frame-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 8;
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #0f172a;
+  background: linear-gradient(180deg, #fef08a, #facc15 55%, #eab308);
+  border: 1px solid rgba(253, 224, 71, 0.9);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.bowl-rules-modal,
+.bowl-victory {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(8, 6, 4, 0.75);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.bowl-rules-card,
+.bowl-victory-card {
+  width: min(480px, 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: #121826;
+  padding: 1.1rem 1.15rem 1.2rem;
+  color: #f8fafc;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.bowl-rules-card h2,
+.bowl-victory-card h2 {
+  margin: 0 0 0.65rem;
+}
+
+.bowl-rules-card ol {
+  margin: 0 0 1rem;
+  padding-left: 1.15rem;
+  line-height: 1.45;
+  font-size: 0.92rem;
+}
+
+.bowl-rules-card li + li {
+  margin-top: 0.4rem;
+}
+
+.bowl-victory-card {
+  text-align: center;
+}
+
+.bowl-victory-card p {
+  margin: 0 0 1rem;
+  color: #7dd3fc;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+/* Pista 3D (Three.js + Ammo) */
+.bowl-stage-3d {
+  padding: 0;
+  background: #141018;
+  min-height: min(62vh, 620px);
+}
+
+.bowl-lane-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #1a1520;
+}
+
+.bowl-lane-3d canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.bowl-lane-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  gap: 0.35rem;
+  padding: 1rem;
+  text-align: center;
+  color: #e2e8f0;
+  font-size: 0.95rem;
+  background: rgba(15, 12, 20, 0.72);
+  pointer-events: none;
+}
+
+.bowl-lane-status small {
+  display: block;
+  opacity: 0.75;
+  font-size: 0.75rem;
+  word-break: break-word;
+}
+
+.bowl-lane-status.is-error {
+  color: #fecaca;
+  background: rgba(50, 10, 18, 0.82);
+}
+
+.bowl-stage-3d .bowl-frame-badge {
+  z-index: 5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bowl-ball.is-throw,
+  .bowl-ball.is-gutter,
+  .bowl-pin.is-falling {
+    animation: none !important;
+  }
+}

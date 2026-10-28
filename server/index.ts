@@ -35,6 +35,7 @@ import {
 } from './mini'
 import { applyUnoDraw, applyUnoPlay, applyUnoRules, rematchUno } from './uno'
 import { applyEpiDiscard, applyEpiPlay, rematchEpidemia } from './epidemia'
+import { applyBowlThrow, rematchBowling } from './bowling'
 import {
   ahShouldKeepVersusDeal,
   applyAhGuess,
@@ -174,14 +175,18 @@ function computeBoardMetrics(
       endTrayFactor = wide ? 0.22 : 0.38
     } else if (total >= 25) {
       sideTrayFactor = wide ? 0.72 : 0.6
+    } else if (total <= 16) {
+      // Fácil/Medio: piezas grandes; sin margen real el scatter cae EN el armado
+      sideTrayFactor = wide ? 1.05 : 0.9
+      endTrayFactor = wide ? 0.38 : 0.45
     }
     // Aspecto tipo tablet (~4:3 / 3:2): más bandeja
     if (vAspect < 1.55) {
       sideTrayFactor *= 1.25
-      endTrayFactor = Math.max(endTrayFactor, 0.26)
+      endTrayFactor = Math.max(endTrayFactor, total <= 16 ? 0.4 : 0.26)
     }
 
-    const minPiece = total >= 100 ? 22 : total >= 64 ? 26 : total >= 36 ? 28 : 32
+    const minPiece = total >= 100 ? 22 : total >= 64 ? 26 : total >= 36 ? 28 : total <= 16 ? 40 : 32
     let piece = Math.max(
       minPiece,
       Math.floor(
@@ -198,10 +203,12 @@ function computeBoardMetrics(
       total >= 100 ? 4 : total >= 64 ? 3 : total >= 25 ? 2 : 1
     const gapApprox = 6
 
-    for (let guard = 0; guard < 40; guard++) {
+    for (let guard = 0; guard < 80; guard++) {
       const targetW = cols * piece
       const originX = (boardWidth - targetW) / 2
-      const leftBandW = originX - gapApprox - piece
+      const padApprox = Math.max(8, Math.ceil(piece * 0.08))
+      // Ancho útil real (como computeSideTraySlots); antes se ignoraba el pad
+      const leftBandW = originX - gapApprox - piece - padApprox
       const rowsFit = Math.max(1, Math.floor((boardHeight - 24) / piece) + 1)
       const colsNeeded = Math.max(sideColsWanted, Math.ceil(perSide / rowsFit))
       // 0.92: permite solape leve; lo importante es no colapsar a 1 columna
@@ -577,6 +584,7 @@ function emitMiniRoom(room: MiniRoom) {
     room.kind === 'uno' ||
     room.kind === 'wyr' ||
     room.kind === 'epidemia' ||
+    room.kind === 'bowling' ||
     room.kind === 'ahorcado'
   ) {
     for (const [socketId, playerId] of room.sockets) {
@@ -690,7 +698,11 @@ io.on('connection', (socket) => {
   socket.on('createMiniRoom', (payload, ack) => {
     try {
       const kind = payload.kind as MiniKind
-      if (!['connect4', 'battleship', 'wyr', 'uno', 'epidemia', 'ahorcado'].includes(kind)) {
+      if (
+        !['connect4', 'battleship', 'wyr', 'uno', 'epidemia', 'bowling', 'ahorcado'].includes(
+          kind,
+        )
+      ) {
         ack({ ok: false, error: 'Juego no válido.' })
         return
       }
@@ -1200,6 +1212,40 @@ io.on('connection', (socket) => {
     if (!room || miniPausedForRejoin(room)) return
     if (!room?.epiFull) return
     room.epiFull = rematchEpidemia(room.epiFull, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('bowlThrow', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.bowlFull || !room.started) return
+    const aim = Number(payload?.aim)
+    const power = Number(payload?.power)
+    if (!Number.isFinite(aim) || !Number.isFinite(power)) return
+    if (
+      !applyBowlThrow(room.bowlFull, currentPlayerId, {
+        aim,
+        power,
+        hook: Number(payload?.hook ?? 0),
+        knocked: payload?.knocked,
+        standingAfter: payload?.standingAfter,
+        gutter: payload?.gutter,
+        releasePosition: payload?.releasePosition,
+        releaseVelocity: payload?.releaseVelocity,
+        releaseAngle: payload?.releaseAngle,
+      })
+    )
+      return
+    emitMiniRoom(room)
+  })
+
+  socket.on('bowlRematch', () => {
+    if (!currentRoomId || !inMini) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.bowlFull) return
+    room.bowlFull = rematchBowling(room.bowlFull, room.players)
     emitMiniRoom(room)
   })
 

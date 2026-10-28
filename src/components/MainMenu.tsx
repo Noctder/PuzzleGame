@@ -19,6 +19,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   wyr: 'wyr',
   uno: 'uno',
   epidemia: 'epidemia',
+  bowling: 'bowling',
   ahorcado: 'ahorcado',
 }
 

@@ -375,7 +375,7 @@
   }
 }
 
-/* Escritorio: 4 columnas → 2 filas (usa el ancho lateral; suele caber sin scroll) */
+/* Escritorio: 4 columnas â 2 filas (usa el ancho lateral; suele caber sin scroll) */
 @media (min-width: 1100px) {
   .hub-stage {
     width: min(1320px, 96%);
@@ -1528,7 +1528,7 @@
   }
 }
 
-/* —— Conecta 4 —— */
+/* ââ Conecta 4 ââ */
 .c4-board {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -1629,7 +1629,7 @@
   color: #ffe08a;
 }
 
-/* Conecta 4 — mesa de café / ambiente de juego de mesa */
+/* Conecta 4 â mesa de cafÃ© / ambiente de juego de mesa */
 .mini-game.c4-theme {
   background:
     linear-gradient(165deg, rgba(28, 16, 10, 0.72), rgba(18, 28, 42, 0.7)),
@@ -1691,7 +1691,7 @@
   padding: 0.85rem 1.1rem;
 }
 
-/* Qué prefieres — atardecer íntimo / conversación */
+/* QuÃ© prefieres â atardecer Ã­ntimo / conversaciÃ³n */
 .mini-game.wyr-theme {
   background:
     linear-gradient(165deg, rgba(12, 18, 36, 0.78), rgba(28, 22, 18, 0.72)),
@@ -1769,7 +1769,7 @@
   backdrop-filter: blur(6px);
 }
 
-/* —— Batalla naval —— */
+/* ââ Batalla naval ââ */
 .bn-place-controls {
   display: grid;
   gap: 0.65rem;
@@ -2155,7 +2155,7 @@
   border-color: #9ad8ff;
 }
 
-/* Barcos: el slot mide exactamente N×1 (o 1×N) casillas */
+/* Barcos: el slot mide exactamente NÃ?-1 (o 1Ã?-N) casillas */
 .bn-ship-slot {
   position: absolute;
   z-index: 2;
@@ -2295,7 +2295,7 @@
   }
 }
 
-/* Retrato móvil: prioridad al tablero ENEMIGO (se toca). Tu flota es solo vista. */
+/* Retrato mÃ³vil: prioridad al tablero ENEMIGO (se toca). Tu flota es solo vista. */
 @media (max-width: 720px) and (orientation: portrait) {
   .bn-wrap.is-battle {
     justify-content: flex-start;
@@ -2327,7 +2327,7 @@
   }
 
   .bn-wrap.is-battle .bn-board-block:not(.is-target) {
-    /* Vista de tu flota: más chica a propósito (no se dispara aquí) */
+    /* Vista de tu flota: mÃ¡s chica a propÃ³sito (no se dispara aquÃ­) */
     width: min(52vw, 11.5rem, 190px);
   }
 
@@ -2341,8 +2341,8 @@
 }
 
 /*
- * Landscape móvil: tableros grandes (casi toda la altura), con aire entre ellos.
- * Sin tope 300px — eso dejaba celdas minúsculas y mucho vacío alrededor.
+ * Landscape mÃ³vil: tableros grandes (casi toda la altura), con aire entre ellos.
+ * Sin tope 300px â eso dejaba celdas minÃºsculas y mucho vacÃ­o alrededor.
  */
 @media (orientation: landscape) and (max-height: 560px) {
   .mini-game .toolbar {
@@ -2815,7 +2815,7 @@
   font-size: 0.9rem;
 }
 
-/* —— Splash primera conexión (cold start Render / APK) —— */
+/* ââ Splash primera conexiÃ³n (cold start Render / APK) ââ */
 .conn-splash {
   position: fixed;
   inset: 0;
@@ -3238,7 +3238,7 @@
   line-height: 1.2;
 }
 
-/* Altura fija siempre: evita salto al mostrar “Cambiar foto…” */
+/* Altura fija siempre: evita salto al mostrar âCambiar fotoâ¦â */
 .change-photo-slot {
   height: 2.15rem;
   margin-top: 0.4rem;
@@ -3430,7 +3430,7 @@
   overflow: hidden;
 }
 
-/* Landscape (sobre todo móvil): una sola fila de toolbar + máximo lienzo */
+/* Landscape (sobre todo mÃ³vil): una sola fila de toolbar + mÃ¡ximo lienzo */
 .canvas-wrap.is-landscape .toolbar {
   flex-wrap: nowrap !important;
   padding: 0.22rem 0.45rem !important;
@@ -3542,7 +3542,7 @@
   max-width: 7rem;
 }
 
-/* Móvil vertical: tablero arriba + bandeja abajo (sin scroll lateral) */
+/* MÃ³vil vertical: tablero arriba + bandeja abajo (sin scroll lateral) */
 .canvas-stage.is-portrait-stack {
   display: block;
   overflow: hidden;
@@ -3563,20 +3563,21 @@
   }
 }
 
-.rotate-hint {
-  position: absolute;
+.portrait-lock {
+  position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 220;
   display: grid;
   place-items: center;
   padding: 1.25rem;
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
   background:
     radial-gradient(ellipse at 50% 30%, rgba(90, 150, 210, 0.25), transparent 55%),
-    rgba(8, 18, 32, 0.72);
-  backdrop-filter: blur(6px);
+    rgba(8, 18, 32, 0.88);
+  backdrop-filter: blur(8px);
 }
 
-.rotate-hint-card {
+.portrait-lock-card {
   width: min(340px, 100%);
   text-align: center;
   display: grid;
@@ -3590,6 +3591,14 @@
   color: #f4f7fb;
 }
 
+.portrait-lock-icon {
+  width: 4.5rem;
+  height: 4.5rem;
+  display: grid;
+  place-items: center;
+}
+
+/* Compat con estilos viejos del icono de telÃ©fono */
 .rotate-hint-icon {
   width: 4.5rem;
   height: 4.5rem;
@@ -3632,23 +3641,23 @@
   }
 }
 
-.rotate-hint-card h2 {
+.portrait-lock-card h2 {
   margin: 0;
   font-family: 'Fraunces', Georgia, serif;
   font-size: 1.45rem;
   font-weight: 600;
 }
 
-.rotate-hint-card p {
+.portrait-lock-card p {
   margin: 0;
   font-size: 0.92rem;
   line-height: 1.45;
   color: #b7ccdb;
 }
 
-.rotate-hint-skip {
-  margin: 0.35rem 0 0;
-  width: auto;
+.portrait-lock-card strong {
+  color: #ffd89a;
+  font-weight: 700;
 }
 
 .toolbar {
@@ -3963,7 +3972,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  /* Más oscuro que el lienzo: si hay banda, se nota que NO es zona jugable */
+  /* MÃ¡s oscuro que el lienzo: si hay banda, se nota que NO es zona jugable */
   background: #1c3352;
 }
 
@@ -4320,7 +4329,7 @@
   }
 }
 
-/* Toolbar multilinea solo en vertical angosto (no en landscape móvil) */
+/* Toolbar multilinea solo en vertical angosto (no en landscape mÃ³vil) */
 @media (max-width: 720px) and (orientation: portrait) {
   .toolbar {
     flex-wrap: wrap;
@@ -4359,7 +4368,7 @@
   }
 }
 
-/* ¿Qué prefieres?: centrado, scroll invisible y header estable */
+/* Â¿QuÃ© prefieres?: centrado, scroll invisible y header estable */
 .mini-game.wyr-theme .wyr-wrap {
   width: 100%;
   overflow-x: hidden;
@@ -4418,7 +4427,7 @@
     0 0 14px rgba(255, 89, 100, 0.32);
 }
 
-/* La pista principal ocupa todo el ancho: el tamaño no depende del texto. */
+/* La pista principal ocupa todo el ancho: el tamaÃ±o no depende del texto. */
 .mini-game.wyr-theme .wyr-card-wrap {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -4563,7 +4572,7 @@
   }
 }
 
-/* —— ¡Uno! —— */
+/* ââ Â¡Uno! ââ */
 .mini-game.uno-theme {
   background:
     linear-gradient(165deg, rgba(8, 22, 14, 0.78), rgba(20, 12, 18, 0.72)),
@@ -4819,12 +4828,12 @@
   gap: 0;
   width: max-content;
   height: 100%;
-  /* Extra a los lados para que el círculo amarillo del combo no se corte */
+  /* Extra a los lados para que el cÃ­rculo amarillo del combo no se corte */
   padding-inline: 2.65rem;
   box-sizing: border-box;
 }
 
-/* Pocas cartas / pantalla ancha: centrar sin romper el scroll en móvil */
+/* Pocas cartas / pantalla ancha: centrar sin romper el scroll en mÃ³vil */
 .uno-hand-track.is-centered {
   min-width: 100%;
   justify-content: center;
@@ -4833,7 +4842,7 @@
 
 .uno-hand-card {
   flex: 0 0 auto;
-  /* Más cartas → un poco más compactas; solape para caber mejor en móvil */
+  /* MÃ¡s cartas â un poco mÃ¡s compactas; solape para caber mejor en mÃ³vil */
   width: clamp(2.55rem, calc(72vw / max(var(--hand-n, 8), 6) + 1.1rem), 4.4rem);
   margin-right: clamp(-1.15rem, calc(-0.35rem - var(--hand-n, 8) * 0.04rem), -0.25rem);
   aspect-ratio: 2 / 3;
@@ -4844,7 +4853,7 @@
   cursor: pointer;
   transition: transform 0.18s ease, filter 0.18s ease, opacity 0.18s ease;
   will-change: transform;
-  /* En móvil el gesto horizontal debe mover el scroll, no “capturar” el botón */
+  /* En mÃ³vil el gesto horizontal debe mover el scroll, no âcapturarâ el botÃ³n */
   touch-action: pan-x;
   scroll-snap-align: center;
 }
@@ -4944,7 +4953,7 @@
   z-index: 3;
 }
 
-/* En modo combo: sin “brinco”; solo anillo y badge */
+/* En modo combo: sin âbrincoâ; solo anillo y badge */
 .uno-hand.is-picking-combo .uno-hand-card.is-playable {
   transform: none;
   filter: none;
@@ -5271,7 +5280,7 @@
   position: relative;
 }
 
-/* Dock flotante: no empuja la mano ni hace “brinco” de layout */
+/* Dock flotante: no empuja la mano ni hace âbrincoâ de layout */
 .uno-combo-dock {
   position: absolute;
   left: 50%;
@@ -5397,7 +5406,7 @@
   }
 }
 
-/* —— ¡Epidemia! —— */
+/* ââ Â¡Epidemia! ââ */
 .brand-shell.theme-epidemia {
   background:
     radial-gradient(circle at 18% 12%, rgba(74, 222, 128, 0.22), transparent 34%),
@@ -5467,8 +5476,8 @@
   gap: 0.5rem;
 }
 
-/* La casilla tiene siempre el mismo tamaño: vacía muestra un hueco con la
-   forma de la carta y ocupada muestra únicamente la carta, sin textos */
+/* La casilla tiene siempre el mismo tamaÃ±o: vacÃ­a muestra un hueco con la
+   forma de la carta y ocupada muestra Ãºnicamente la carta, sin textos */
 .epi-slot {
   border: 0;
   border-radius: 16px;
@@ -5566,7 +5575,7 @@
   gap: 0.35rem;
 }
 
-/* Reverso en miniatura: misma proporción 5/6 que las cartas reales */
+/* Reverso en miniatura: misma proporciÃ³n 5/6 que las cartas reales */
 .epi-mini-back {
   width: 2rem;
   aspect-ratio: 5 / 6;
@@ -5613,7 +5622,7 @@
   font-size: 0.76rem;
 }
 
-/* Mazo y descarte vacío: exactamente el tamaño de una carta real (5/6) */
+/* Mazo y descarte vacÃ­o: exactamente el tamaÃ±o de una carta real (5/6) */
 .epi-deck-card {
   width: 4.3rem;
   aspect-ratio: 5 / 6;
@@ -5816,7 +5825,7 @@
 }
 
 /* Carta elegida para jugar: borde dorado brillante y etiqueta, para que
-   se note también en cartas oscuras como Supercura o Superbrote */
+   se note tambiÃ©n en cartas oscuras como Supercura o Superbrote */
 .epi-hand-card.is-selected {
   transform: translateY(-14px);
   z-index: 3;
@@ -5852,7 +5861,7 @@
   pointer-events: none;
 }
 
-/* Cartas marcadas para descartar en el nuevo descarte múltiple */
+/* Cartas marcadas para descartar en el nuevo descarte mÃºltiple */
 .epi-hand-card.is-discard-selected {
   transform: translateY(-10px);
   z-index: 3;
@@ -6220,7 +6229,7 @@
   height: 100%;
 }
 
-/* Alinea imagen / título / texto entre cartas de la misma fila */
+/* Alinea imagen / tÃ­tulo / texto entre cartas de la misma fila */
 @supports (grid-template-rows: subgrid) {
   .epi-example-grid {
     grid-auto-rows: auto;
@@ -6352,7 +6361,7 @@
 }
 
 
-/* —— Ahorcado —— */
+/* ââ Ahorcado ââ */
 .game-card.accent-ahorcado {
   border-left-color: #fbbf24;
 }
@@ -6648,7 +6657,7 @@
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95);
 }
 
-/* Durante el reparto: sin halo oscuro (se veía alrededor del mazo) */
+/* Durante el reparto: sin halo oscuro (se veÃ­a alrededor del mazo) */
 .ah-pick-phase.is-dealing .ah-pick-card-mover {
   box-shadow: none !important;
   filter: none;
@@ -6873,7 +6882,7 @@
     border-radius: 14px;
   }
 
-  /* PC: cartas arriba centradas + mazo abajo en el espacio libre (misma idea que móvil) */
+  /* PC: cartas arriba centradas + mazo abajo en el espacio libre (misma idea que mÃ³vil) */
   .ah-wrap.is-versus-pick {
     width: min(960px, 96%);
     gap: 1.1rem;
@@ -7348,7 +7357,7 @@
     overflow: hidden;
   }
 
-  /* Móvil: 2×2 que cabe sin scroll + mazo abajo */
+  /* MÃ³vil: 2Ã?-2 que cabe sin scroll + mazo abajo */
   .ah-wrap.is-versus-pick .ah-pick-phase {
     gap: 0.3rem;
     min-height: 0;

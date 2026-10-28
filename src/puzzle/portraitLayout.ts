@@ -39,6 +39,9 @@ type RoomGeom = {
   pieceHeight: number
 }
 
+/** Factor de pestaña (mismo TAB que edges): el dibujo real es mayor que el núcleo. */
+const TRAY_TAB = 0.22
+
 /** Layout pantalla completa: tablero arriba, bandeja abajo (solo vista local). */
 export function computePortraitLayout(viewW: number, viewH: number, room: RoomGeom): PortraitLayout {
   const { originX, originY, targetW, targetH } = getBoardOrigin(
@@ -53,10 +56,11 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
   const total = Math.max(1, room.cols * room.rows)
   const pad = 8
 
-  // Más piezas → más alto de bandeja (sin comerse el tablero)
-  const trayRatio = total <= 16 ? 0.36 : total <= 25 ? 0.4 : total <= 36 ? 0.45 : 0.48
+  // Pocas piezas = más grandes: necesitan más alto de bandeja (si no, se salen)
+  const trayRatio =
+    total <= 9 ? 0.44 : total <= 16 ? 0.42 : total <= 25 ? 0.43 : total <= 36 ? 0.45 : total <= 64 ? 0.47 : 0.48
   const trayH = Math.round(
-    clamp(viewH * trayRatio, Math.min(170, viewH * 0.32), viewH * 0.5),
+    clamp(viewH * trayRatio, Math.min(190, viewH * 0.34), viewH * 0.52),
   )
   const boardAreaH = Math.max(150, viewH - trayH)
 
@@ -72,27 +76,29 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
   const pieceH = room.pieceHeight * scale
 
   const trayX = pad
-  const labelGap = 14
+  const labelGap = 18
+  const trayBottomPad = 8
   const trayY = viewH - trayH + labelGap
   const trayW = viewW - pad * 2
-  const usableTrayH = Math.max(80, trayH - labelGap - 6)
+  const usableTrayH = Math.max(72, trayH - labelGap - trayBottomPad)
 
-  // Elegir columnas/tamaño para que QUEPAN todas las piezas en la bandeja
+  // Núcleo + pestañas deben caber en la celda (Insano ok; Fácil/Medio se salían)
+  const tabFoot = 1 + 2 * TRAY_TAB * 0.9
   const aspect = room.pieceWidth / Math.max(1, room.pieceHeight)
-  let bestCols = 4
-  let bestCell = 0
-  const minCols = 3
-  const maxCols = Math.min(10, total)
+  let bestCols = Math.min(4, total)
+  let bestCore = 0
+  const minCols = Math.min(total, total <= 9 ? 3 : 3)
+  const maxCols = Math.min(total, total <= 16 ? 8 : 12)
   for (let c = minCols; c <= maxCols; c++) {
     const r = Math.ceil(total / c)
     const cellW = trayW / c
     const cellH = usableTrayH / r
-    // Celda limitada por el aspecto de la pieza
-    const byW = cellW
-    const byH = cellH * aspect
-    const cell = Math.min(byW, byH)
-    if (cell > bestCell) {
-      bestCell = cell
+    const gap = Math.max(2, Math.min(cellW, cellH) * 0.06)
+    const coreW = (cellW - gap) / tabFoot
+    const coreH = (cellH - gap) / tabFoot
+    const core = Math.min(coreW, coreH * aspect)
+    if (core > bestCore) {
+      bestCore = core
       bestCols = c
     }
   }
@@ -100,8 +106,10 @@ export function computePortraitLayout(viewW: number, viewH: number, room: RoomGe
   const trayRows = Math.ceil(total / bestCols)
   const cellW = trayW / bestCols
   const cellH = usableTrayH / trayRows
-  const gap = Math.max(3, Math.min(cellW, cellH) * 0.08)
-  const trayPieceW = Math.max(22, Math.min(cellW - gap, (cellH - gap) * aspect))
+  const gap = Math.max(2, Math.min(cellW, cellH) * 0.06)
+  const maxCoreW = Math.max(12, (cellW - gap) / tabFoot)
+  const maxCoreH = Math.max(12, (cellH - gap) / tabFoot)
+  const trayPieceW = Math.min(maxCoreW, maxCoreH * aspect, bestCore || maxCoreW)
   const trayPieceH = trayPieceW / aspect
   const trayScale = trayPieceW / room.pieceWidth
 
@@ -229,26 +237,44 @@ export function buildTraySlots(
   const slots = new Map<number, { x: number; y: number }>()
   const offsetX = (layout.cellW - layout.trayPieceW) / 2
   const offsetY = (layout.cellH - layout.trayPieceH) / 2
+  // Margen visual de pestañas para no pintar fuera de la bandeja
+  const tabPad = Math.max(layout.trayPieceW, layout.trayPieceH) * TRAY_TAB
+  const minX = layout.trayX + 1
+  const maxX = layout.trayX + layout.trayW - layout.trayPieceW - 1
+  const minY = layout.trayY + tabPad * 0.35
+  const maxY = layout.trayY + layout.trayH - layout.trayPieceH - tabPad * 0.35
+
+  function place(x: number, y: number) {
+    return {
+      x: clamp(x, minX, Math.max(minX, maxX)),
+      y: clamp(y, minY, Math.max(minY, maxY)),
+    }
+  }
 
   leaders.forEach((leader, index) => {
     const col = index % layout.trayCols
     const row = Math.floor(index / layout.trayCols)
-    const baseX = layout.trayX + col * layout.cellW + offsetX
-    const baseY = layout.trayY + row * layout.cellH + offsetY
+    const base = place(
+      layout.trayX + col * layout.cellW + offsetX,
+      layout.trayY + row * layout.cellH + offsetY,
+    )
     // Solo el líder en la celda (grupos grandes se dibujan en tablero al arrastrar)
-    slots.set(leader.id, { x: baseX, y: baseY })
+    slots.set(leader.id, base)
     for (const p of free) {
       if (p.groupId !== leader.groupId || p.id === leader.id) continue
       // Miembros conectados: offset relativo pequeño; si están lejos, misma celda
       const dist = Math.hypot(p.x - leader.x, p.y - leader.y)
       const lim = Math.max(room.pieceWidth, room.pieceHeight) * 1.6
       if (dist <= lim) {
-        slots.set(p.id, {
-          x: baseX + (p.x - leader.x) * layout.trayScale,
-          y: baseY + (p.y - leader.y) * layout.trayScale,
-        })
+        slots.set(
+          p.id,
+          place(
+            base.x + (p.x - leader.x) * layout.trayScale,
+            base.y + (p.y - leader.y) * layout.trayScale,
+          ),
+        )
       } else {
-        slots.set(p.id, { x: baseX, y: baseY })
+        slots.set(p.id, base)
       }
     }
   })

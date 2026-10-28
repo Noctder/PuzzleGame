@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import {
@@ -260,6 +260,8 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   const [discardIds, setDiscardIds] = useState<string[]>([])
   const [rulesOpen, setRulesOpen] = useState(false)
   const [cardsOpen, setCardsOpen] = useState(false)
+  const handRef = useRef<HTMLDivElement>(null)
+  const [handScroll, setHandScroll] = useState({ left: false, right: false })
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
@@ -274,6 +276,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   const epi = room?.epi
   const turnKey = epi?.turnPlayerId ?? ''
   const eventSeq = epi?.lastEvent?.seq ?? 0
+  const handLen = epi?.myHand.length ?? 0
 
   useEffect(() => {
     setSelectedId(null)
@@ -281,6 +284,37 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     setDiscardMode(false)
     setDiscardIds([])
   }, [turnKey, eventSeq])
+
+  useEffect(() => {
+    const el = handRef.current
+    if (!el) return
+
+    const sync = () => {
+      const max = el.scrollWidth - el.clientWidth
+      if (max <= 4) {
+        setHandScroll({ left: false, right: false })
+        return
+      }
+      setHandScroll({
+        left: el.scrollLeft > 4,
+        right: el.scrollLeft < max - 4,
+      })
+    }
+
+    sync()
+    el.addEventListener('scroll', sync, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    ro?.observe(el)
+    window.addEventListener('resize', sync)
+    // Tras pintar cartas nuevas (animación / layout)
+    const t = window.setTimeout(sync, 80)
+    return () => {
+      window.clearTimeout(t)
+      el.removeEventListener('scroll', sync)
+      ro?.disconnect()
+      window.removeEventListener('resize', sync)
+    }
+  }, [handLen, room?.roomId])
 
   if (!room) {
     return (
@@ -526,7 +560,12 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
 
           <section className="epi-hand-zone">
             <div className="epi-hand-head">
-              <span>Tu mano</span>
+              <span>
+                Tu mano{' '}
+                <span className="epi-hand-count" aria-label={`${epi.myHand.length} cartas`}>
+                  · {epi.myHand.length}
+                </span>
+              </span>
               <div className="epi-hand-actions">
                 {discardMode ? (
                   <>
@@ -566,30 +605,63 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                 )}
               </div>
             </div>
-            <div className={`epi-hand ${discardMode ? 'is-discarding' : ''}`} role="group" aria-label="Tu mano">
-              {epi.myHand.map((card, i) => {
-                const alreadyOrgan =
-                  card.kind === 'organ' && card.color && card.color !== 'wild'
-                    ? epiHasColor(epi.myBody, card.color)
-                    : false
-                const isSpecialCard =
-                  epiUserCardImage(card)?.includes('/epidemia/specials/') ?? false
-                const isDiscardSelected = discardMode && discardIds.includes(card.id)
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    className={`epi-hand-card ${selectedId === card.id ? 'is-selected' : ''} ${isDiscardSelected ? 'is-discard-selected' : ''} ${alreadyOrgan ? 'is-blocked' : ''} ${isSpecialCard ? 'has-special' : ''}`}
-                    style={{ '--i': i } as React.CSSProperties}
-                    disabled={!myTurn || finished}
-                    onClick={() => clickCard(card)}
-                    aria-pressed={discardMode ? isDiscardSelected : selectedId === card.id}
-                    title={alreadyOrgan ? 'Ya tienes ese órgano' : epiCardTitle(card)}
-                  >
-                    <EpiCardView card={card} />
-                  </button>
-                )
-              })}
+            <div className="epi-hand-scroll-wrap">
+              <button
+                type="button"
+                className={`epi-hand-arrow is-left ${handScroll.left ? 'is-lit' : ''}`}
+                disabled={!handScroll.left}
+                aria-label="Ver cartas a la izquierda"
+                onClick={() => {
+                  const el = handRef.current
+                  if (!el) return
+                  el.scrollBy({ left: -Math.min(220, el.clientWidth * 0.75), behavior: 'smooth' })
+                }}
+              >
+                ‹
+              </button>
+              <div
+                ref={handRef}
+                className={`epi-hand ${discardMode ? 'is-discarding' : ''}`}
+                role="group"
+                aria-label={`Tu mano, ${epi.myHand.length} cartas`}
+              >
+                {epi.myHand.map((card, i) => {
+                  const alreadyOrgan =
+                    card.kind === 'organ' && card.color && card.color !== 'wild'
+                      ? epiHasColor(epi.myBody, card.color)
+                      : false
+                  const isSpecialCard =
+                    epiUserCardImage(card)?.includes('/epidemia/specials/') ?? false
+                  const isDiscardSelected = discardMode && discardIds.includes(card.id)
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={`epi-hand-card ${selectedId === card.id ? 'is-selected' : ''} ${isDiscardSelected ? 'is-discard-selected' : ''} ${alreadyOrgan ? 'is-blocked' : ''} ${isSpecialCard ? 'has-special' : ''}`}
+                      style={{ '--i': i } as React.CSSProperties}
+                      disabled={!myTurn || finished}
+                      onClick={() => clickCard(card)}
+                      aria-pressed={discardMode ? isDiscardSelected : selectedId === card.id}
+                      title={alreadyOrgan ? 'Ya tienes ese órgano' : epiCardTitle(card)}
+                    >
+                      <EpiCardView card={card} />
+                    </button>
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                className={`epi-hand-arrow is-right ${handScroll.right ? 'is-lit' : ''}`}
+                disabled={!handScroll.right}
+                aria-label="Ver cartas a la derecha"
+                onClick={() => {
+                  const el = handRef.current
+                  if (!el) return
+                  el.scrollBy({ left: Math.min(220, el.clientWidth * 0.75), behavior: 'smooth' })
+                }}
+              >
+                ›
+              </button>
             </div>
           </section>
         </main>

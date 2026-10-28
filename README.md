@@ -54,8 +54,7 @@ Antes de subir a producción:
 npm run preprod:check
 ```
 
-Ejecuta build, lint y un smoke de lógica del rompecabezas.  
-Checklist manual con perfiles **Alex / Sam**: ver [`docs/QA_PREPROD.md`](docs/QA_PREPROD.md).
+Ejecuta build, lint y un smoke de lógica del rompecabezas.
 
 ## Producción
 
@@ -93,7 +92,6 @@ También hay un `Dockerfile` listo si prefieres Railway, Fly.io, etc.
 src/          UI y lógica de cada juego
 server/       Express + Socket.IO + reglas de sala
 public/       Imágenes, cartas, sprites, sonidos
-docs/         QA y notas de pre-producción
 scripts/      Smokes y utilidades
 ```
 

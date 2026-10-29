@@ -16,6 +16,8 @@ type Props = {
   className?: string
   /** Partida en pausa: rival desconectado / puede volver */
   waitingRejoin?: boolean
+  /** Oculta chips de jugadores (p. ej. Uno: nombres van en el tablero) */
+  hidePlayers?: boolean
 }
 
 export function MiniToolbar({
@@ -29,6 +31,7 @@ export function MiniToolbar({
   playerLabel,
   className = '',
   waitingRejoin = false,
+  hidePlayers = false,
 }: Props) {
   return (
     <>
@@ -57,17 +60,18 @@ export function MiniToolbar({
         </div>
 
         <div className="toolbar-right">
-          {players.map((p) => (
-            <span
-              key={p.id}
-              className={`player-chip ${p.connected === false ? 'is-away' : ''}`}
-              style={{ borderColor: p.color }}
-            >
-              {playerLabel ? playerLabel(p) : p.name}
-              {p.id === localPlayerId ? ' (tú)' : ''}
-              {p.connected === false ? ' · ausente' : ''}
-            </span>
-          ))}
+          {!hidePlayers &&
+            players.map((p) => (
+              <span
+                key={p.id}
+                className={`player-chip ${p.connected === false ? 'is-away' : ''}`}
+                style={{ borderColor: p.color }}
+              >
+                {playerLabel ? playerLabel(p) : p.name}
+                {p.id === localPlayerId ? ' (tú)' : ''}
+                {p.connected === false ? ' · ausente' : ''}
+              </span>
+            ))}
           {rightExtra}
         </div>
       </div>

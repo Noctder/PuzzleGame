@@ -20,6 +20,8 @@ export type MiniLobbySnapshot = {
   players: PlayerInfo[]
   hostId: string
   started: boolean
+  /** Capacidad de la sala (Uno 2/3; resto suele ser 2) */
+  maxPlayers?: number
   /** Partida en curso con alguien ausente: no se reinicia; puede volver a unirse */
   waitingRejoin?: boolean
 }
@@ -148,6 +150,8 @@ export type MiniClientToServer = {
       playerId: string
       /** Solo ahorcado: modo al crear la sala */
       ahMode?: import('./ahorcadoLogic').AhMode
+      /** Solo Uno: capacidad 2 o 3 (prueba) */
+      maxPlayers?: 2 | 3
     },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
@@ -198,6 +202,8 @@ export type MiniClientToServer = {
     cardId?: string
     cardIds?: string[]
     color?: import('./unoLogic').UnoColor
+    /** Objetivo de la carta intercambio (3+ jugadores) */
+    targetPlayerId?: string
   }) => void
   unoDraw: () => void
   unoRematch: () => void

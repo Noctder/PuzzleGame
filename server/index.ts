@@ -758,12 +758,17 @@ io.on('connection', (socket) => {
       const players = [player]
       const ahMode: AhMode | undefined =
         kind === 'ahorcado' && payload.ahMode === 'versus' ? 'versus' : kind === 'ahorcado' ? 'coop' : undefined
+      const maxPlayers =
+        kind === 'uno' && (payload.maxPlayers === 3 || payload.maxPlayers === 2)
+          ? payload.maxPlayers
+          : 2
       const room: MiniRoom = {
         roomId: id,
         kind,
         players,
         hostId: playerId,
         started: false,
+        maxPlayers,
         sockets: new Map([[socket.id, playerId]]),
         ...initKindState(kind, players, ahMode ? { ahMode } : undefined),
       }
@@ -815,8 +820,9 @@ io.on('connection', (socket) => {
       }
     }
 
-    if (room.players.length >= 2) {
-      return { ok: false, error: 'La sala ya está llena (máximo 2).' }
+    const maxPlayers = room.maxPlayers ?? 2
+    if (room.players.length >= maxPlayers) {
+      return { ok: false, error: `La sala ya está llena (máximo ${maxPlayers}).` }
     }
 
     leaveOtherMiniRooms(playerId, room.roomId)
@@ -827,24 +833,29 @@ io.on('connection', (socket) => {
     }
     room.players.push(player)
     bindMiniSocket(room, socket.id, playerId, socket)
-    const prevAh = room.ahFull
-    try {
-      Object.assign(
-        room,
-        initKindState(room.kind, room.players, {
-          ahMode: prevAh?.mode,
-          ahPrev: prevAh,
-        }),
-      )
-    } catch (err) {
-      // Evitar dejar al jugador a medias en la sala (p. ej. versus sin JPGs).
-      room.players = room.players.filter((p) => p.id !== playerId)
-      unbindMiniPlayerSockets(room, playerId)
-      const msg = err instanceof Error ? err.message : 'No se pudo iniciar la partida.'
-      return { ok: false, error: msg }
+
+    const shouldStart = room.players.length >= maxPlayers
+    if (shouldStart) {
+      const prevAh = room.ahFull
+      try {
+        Object.assign(
+          room,
+          initKindState(room.kind, room.players, {
+            ahMode: prevAh?.mode,
+            ahPrev: prevAh,
+          }),
+        )
+      } catch (err) {
+        // Evitar dejar al jugador a medias en la sala (p. ej. versus sin JPGs).
+        room.players = room.players.filter((p) => p.id !== playerId)
+        unbindMiniPlayerSockets(room, playerId)
+        const msg = err instanceof Error ? err.message : 'No se pudo iniciar la partida.'
+        return { ok: false, error: msg }
+      }
+      room.started = true
+      room.vacantSeat = null
     }
-    room.started = true
-    room.vacantSeat = null
+
     currentRoomId = room.roomId
     currentPlayerId = playerId
     inMini = true
@@ -1147,13 +1158,17 @@ io.on('connection', (socket) => {
     if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull || !room.started) return
     const color = payload.color as UnoColor | undefined
+    const targetPlayerId =
+      typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : undefined
     const ids =
       Array.isArray(payload.cardIds) && payload.cardIds.length
         ? payload.cardIds
         : payload.cardId
           ? [payload.cardId]
           : []
-    if (!applyUnoPlay(room.unoFull, currentPlayerId, ids, color)) return
+    const actorName = room.players.find((p) => p.id === currentPlayerId)?.name
+    if (!applyUnoPlay(room.unoFull, currentPlayerId, ids, color, actorName, targetPlayerId))
+      return
     emitMiniRoom(room)
   })
 
@@ -1162,7 +1177,8 @@ io.on('connection', (socket) => {
     const room = miniRooms.get(currentRoomId)
     if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull || !room.started) return
-    if (!applyUnoDraw(room.unoFull, currentPlayerId)) return
+    const actorName = room.players.find((p) => p.id === currentPlayerId)?.name
+    if (!applyUnoDraw(room.unoFull, currentPlayerId, actorName)) return
     emitMiniRoom(room)
   })
 

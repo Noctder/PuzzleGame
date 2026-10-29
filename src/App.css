@@ -5269,15 +5269,19 @@
     url('/uno/bg.jpg') center / cover no-repeat;
 }
 
+.mini-game.uno-theme .toolbar-center:has(.mini-toolbar-status:empty) {
+  display: none;
+}
+
 .uno-wrap {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-  padding: 0.45rem 0.65rem 0.85rem;
+  justify-content: flex-start;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem 0.7rem;
   overflow: hidden;
 }
 
@@ -5290,26 +5294,96 @@
   min-height: 1.2em;
 }
 
-/* Ancla de reacción: hueco entre rival y mesa (no se corta arriba) */
-.uno-react-stage {
+/* Bloque central: mensaje pegado al mazo (sin empujar la mesa abajo) */
+.uno-mid {
   position: relative;
-  z-index: 6;
-  width: min(12rem, 42vw);
-  height: 3.4rem;
-  margin: -0.15rem auto 0.15rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.uno-board-msg {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  width: fit-content;
+  max-width: min(88vw, 340px);
+  margin: 0;
+  padding: 0.3rem 0.8rem 0.35rem;
+  text-align: center;
+  border-radius: 999px;
+  background: rgba(8, 24, 16, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.uno-board-msg.is-mine {
+  border-color: rgba(180, 242, 160, 0.4);
+  background: rgba(24, 64, 36, 0.62);
+}
+
+.uno-board-msg.is-done {
+  border-color: rgba(255, 214, 120, 0.4);
+  border-radius: 14px;
+}
+
+.uno-board-turn {
+  margin: 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: clamp(0.95rem, 3.2vw, 1.12rem);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: #f4faf0;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
+  line-height: 1.15;
+}
+
+.uno-board-msg.is-mine .uno-board-turn {
+  color: #d8f8c8;
+}
+
+.uno-board-action {
+  margin: 0;
+  font-size: clamp(0.72rem, 2.4vw, 0.82rem);
+  color: rgba(220, 236, 214, 0.86);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  line-height: 1.25;
+  max-width: 34ch;
+}
+
+.uno-board-msg .uno-pending {
+  margin-top: 0.05rem;
+  font-size: 0.75rem;
+}
+
+/* Reacción: overlay absoluto, no empuja mensaje ni mazo */
+.uno-react-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  margin: 0;
   pointer-events: none;
 }
 
 .uno-react-stage .mini-react-float {
   left: 50%;
+  top: 42%;
   bottom: auto;
-  top: 50%;
   transform: translate(-50%, -50%);
 }
 
 .uno-react-stage .mini-react-float-emoji {
-  font-size: clamp(2.4rem, 11vw, 3.2rem);
+  font-size: clamp(2.6rem, 12vw, 3.4rem);
 }
 
 /* Botón 😊 cerca de la mano (sin solaparla) */
@@ -5318,41 +5392,89 @@
   bottom: max(24%, calc(env(safe-area-inset-bottom, 0px) + 7.25rem));
 }
 
-.uno-opponent {
-  position: relative;
+.uno-opponents {
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  height: clamp(4.2rem, 12vw, 5.5rem);
-  width: min(96vw, 520px);
-  margin-bottom: 1.5rem;
+  gap: clamp(0.75rem, 4vw, 1.75rem);
+  width: min(96vw, 560px);
+  margin-bottom: 0.55rem;
+  flex-shrink: 0;
+}
+
+.uno-opponent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: clamp(5.4rem, 15vw, 7rem);
+  width: min(96vw, 560px);
+  margin-bottom: 0.35rem;
+  flex-shrink: 0;
+  padding-bottom: 1.55rem;
+  box-sizing: border-box;
+}
+
+.uno-opponent.is-seat {
+  width: min(44vw, 230px);
+  height: clamp(4.8rem, 13vw, 6.2rem);
+  margin-bottom: 0.25rem;
+  border-radius: 12px;
+  padding: 0.15rem 0.35rem 1.5rem;
+  transition: box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.uno-opponent.is-seat.is-turn {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(190, 242, 160, 0.45);
+}
+
+.uno-opp-stack {
+  position: relative;
+  width: min(100%, 11rem);
+  height: 100%;
+  margin: 0 auto;
+}
+
+.uno-opponent.is-seat .uno-opp-stack {
+  width: min(100%, 8.5rem);
 }
 
 .uno-card-back {
   position: absolute;
+  left: 50%;
+  bottom: 0;
   height: 100%;
   width: auto;
-    border-radius: 6px;
+  border-radius: 6px;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
-  transform: translateX(calc((var(--i, 0) - 5.5) * 0.55rem)) rotate(calc((var(--i, 0) - 5.5) * 1.2deg));
+  /* Abanico centrado según cantidad real (--n) */
+  transform: translateX(
+      calc(-50% + (var(--i, 0) - (var(--n, 1) - 1) / 2) * 0.52rem)
+    )
+    rotate(calc((var(--i, 0) - (var(--n, 1) - 1) / 2) * 1.15deg));
   transform-origin: bottom center;
 }
 
 .uno-count-badge {
   position: absolute;
   left: 50%;
-  bottom: -1.45rem;
+  bottom: 0.1rem;
   transform: translateX(-50%);
   z-index: 2;
   background: rgba(8, 18, 12, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  padding: 0.2rem 0.7rem;
-  font-size: 0.78rem;
+  padding: 0.18rem 0.65rem;
+  font-size: 0.74rem;
   letter-spacing: 0.02em;
   white-space: nowrap;
   color: #eef6ea;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .uno-more {
@@ -5365,17 +5487,18 @@
 }
 
 .uno-table {
-    display: flex;
-    align-items: center;
+  display: flex;
+  align-items: center;
   justify-content: center;
-  gap: clamp(1.2rem, 6vw, 2.5rem);
+  gap: clamp(1.35rem, 7vw, 2.75rem);
   width: 100%;
+  flex: 0 0 auto;
 }
 
 .uno-draw-pile,
 .uno-discard {
   position: relative;
-  width: clamp(4.4rem, 16vw, 5.8rem);
+  width: clamp(5.2rem, 19vw, 6.8rem);
   aspect-ratio: 2 / 3;
   border: none;
   padding: 0;
@@ -5839,6 +5962,42 @@
 .uno-color-btn.color-B { background: #1565c0; }
 .uno-color-btn.color-G { background: #2e7d32; }
 .uno-color-btn.color-Y { background: #f9a825; color: #1a1a1a; }
+
+.uno-swap-targets {
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.uno-swap-target {
+  display: grid;
+  gap: 0.1rem;
+  justify-items: start;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f2f7f0;
+  cursor: pointer;
+}
+
+.uno-swap-target small {
+  font-weight: 500;
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.uno-swap-target:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.uno-swap-back {
+  margin: -0.15rem 0 0;
+  font-size: 0.82rem;
+}
 
 .uno-victory-actions {
   display: flex;
@@ -6310,29 +6469,41 @@
 
 @media (orientation: landscape) and (max-height: 560px) {
   .uno-wrap {
-    padding: 0.25rem 0.75rem 0.4rem;
+    padding: 0.2rem 0.75rem 0.35rem;
+    gap: 0.2rem;
+  }
+  .uno-mid {
     gap: 0.25rem;
+  }
+  .uno-board-msg {
+    padding: 0.22rem 0.65rem 0.26rem;
   }
   .uno-opponent {
     height: 3.6rem;
+    margin-bottom: 0.4rem;
+  }
+  .uno-opponent.is-seat {
+    height: 3.1rem;
+    margin-bottom: 0.35rem;
+  }
+  .uno-opponents {
+    gap: 0.55rem;
+    margin-bottom: 0.3rem;
   }
   .uno-hand {
-    height: 5rem;
+    height: 5.2rem;
     padding-top: 0.55rem;
   }
   .uno-hand-card {
-    width: clamp(2.4rem, 8vw, 3.2rem);
+    width: clamp(2.6rem, 8.5vw, 3.4rem);
     flex: 0 0 auto;
   }
   .uno-hand-track {
     padding-inline: 2rem;
   }
-  .uno-opponent {
-    margin-bottom: 1.15rem;
-  }
   .uno-draw-pile,
   .uno-discard {
-    width: 3.8rem;
+    width: clamp(4.2rem, 12vh, 5rem);
   }
 }
 

@@ -35,6 +35,10 @@ export type UnoCard = {
 export type UnoState = {
   phase: 'playing' | 'finished'
   hands: Record<string, UnoCard[]>
+  /** Orden de asientos (estable) */
+  seatOrder: string[]
+  /** Dirección de turnos: +1 horario, -1 antihorario */
+  direction: 1 | -1
   drawPile: UnoCard[]
   discardPile: UnoCard[]
   currentColor: UnoColor
@@ -54,11 +58,19 @@ export type UnoState = {
   lastPlayedCards: UnoCard[]
 }
 
+export type UnoOpponentPublic = {
+  id: string
+  count: number
+}
+
 /** Vista filtrada por jugador */
 export type UnoPublicState = {
   phase: UnoState['phase']
   myHand: UnoCard[]
+  /** @deprecated Preferir `opponents`; suma de cartas rivales (animaciones 2P) */
   opponentCount: number
+  /** Rivales en orden de mesa (excluye al viewer) */
+  opponents: UnoOpponentPublic[]
   topDiscard: UnoCard | null
   currentColor: UnoColor
   drawCount: number
@@ -71,6 +83,7 @@ export type UnoPublicState = {
   rules: UnoHouseRules
   pendingDraw: number
   lastPlayedCards: UnoCard[]
+  direction: 1 | -1
 }
 
 const COLORS: UnoColor[] = ['R', 'B', 'G', 'Y']

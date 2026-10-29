@@ -15,6 +15,8 @@ type Props = {
   onBack: () => void
   /** Solo Ahorcado: selector Coop / Versus al crear */
   showAhMode?: boolean
+  /** Solo Uno: selector 2 / 3 jugadores (prueba) */
+  showUnoPlayers?: boolean
 }
 
 export function MiniLobby({
@@ -26,11 +28,13 @@ export function MiniLobby({
   onJoined,
   onBack,
   showAhMode = false,
+  showUnoPlayers = false,
 }: Props) {
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ahMode, setAhMode] = useState<AhMode>('coop')
+  const [unoMaxPlayers, setUnoMaxPlayers] = useState<2 | 3>(2)
   const [canResume, setCanResume] = useState(() => {
     const session = loadMiniSession()
     return session?.kind === kind
@@ -99,6 +103,7 @@ export function MiniLobby({
         playerName: name,
         playerId,
         ...(showAhMode ? { ahMode } : {}),
+        ...(showUnoPlayers ? { maxPlayers: unoMaxPlayers } : {}),
       },
       (result) => {
         setBusy(false)
@@ -112,6 +117,18 @@ export function MiniLobby({
     )
   }
 
+  const eyebrow =
+    showUnoPlayers && unoMaxPlayers === 3
+      ? 'Prueba · 3 jugadores'
+      : showUnoPlayers
+        ? 'Juego para 2 o 3'
+        : 'Juego para dos'
+
+  const createLabel =
+    showUnoPlayers && unoMaxPlayers === 3
+      ? 'Crear y esperar (3)'
+      : 'Crear y esperar pareja'
+
   return (
     <BrandShell
       onBack={onBack}
@@ -121,7 +138,7 @@ export function MiniLobby({
       theme={kind}
     >
       <div className="shell-card mini-lobby-card">
-        <p className="eyebrow">Juego para dos</p>
+        <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
         <p className="subtitle">{blurb}</p>
 
@@ -162,6 +179,33 @@ export function MiniLobby({
           </div>
         )}
 
+        {showUnoPlayers && !canResume && (
+          <div className="ah-mode-picker" role="group" aria-label="Jugadores">
+            <span className="ah-mode-label">Jugadores</span>
+            <div className="ah-mode-toggle">
+              <button
+                type="button"
+                className={unoMaxPlayers === 2 ? 'is-on' : ''}
+                onClick={() => setUnoMaxPlayers(2)}
+              >
+                2
+              </button>
+              <button
+                type="button"
+                className={unoMaxPlayers === 3 ? 'is-on' : ''}
+                onClick={() => setUnoMaxPlayers(3)}
+              >
+                3
+              </button>
+            </div>
+            <p className="ah-mode-hint">
+              {unoMaxPlayers === 2
+                ? 'Clásico a dos. La partida arranca al unirse tu pareja.'
+                : 'Prueba a tres. La partida arranca cuando estén los 3.'}
+            </p>
+          </div>
+        )}
+
         <button
           type="button"
           className="primary"
@@ -176,7 +220,7 @@ export function MiniLobby({
               ? 'Conectando…'
               : canResume
                 ? 'Volver a unirse a la sala'
-                : 'Crear y esperar pareja'}
+                : createLabel}
         </button>
 
         <p className="mini-lobby-join-hint">

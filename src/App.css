@@ -4812,13 +4812,20 @@
   .brand-stage-lobby {
     width: 100%;
     padding: 0.75rem 0.7rem 0.85rem;
-    align-content: start;
-    align-items: start;
   }
 
+  /* Minijuegos (crear sala): centrado en móvil como en PC. */
+  .brand-stage-card,
   .brand-stage-center {
     align-content: center;
     align-items: center;
+    justify-items: center;
+  }
+
+  /* Rompecabezas: el lobby alto sigue anclado arriba. */
+  .brand-stage-lobby {
+    align-content: start;
+    align-items: start;
   }
 
   .shell-card.lobby-card {

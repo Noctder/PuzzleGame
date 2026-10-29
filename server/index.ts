@@ -449,12 +449,33 @@ function resetMiniToLobby(room: MiniRoom, keepVersusDeal = false) {
   )
 }
 
+/** Partida empezada: salir no reinicia; el asiento queda en pausa (2 o 3+). */
+function shouldParkOnLeave(room: MiniRoom): boolean {
+  return room.started
+}
+
+/**
+ * Sale sin borrar del roster ni reiniciar (como una desconexión).
+ * Quien queda ve «ausente / esperando»; puede volver con el mismo playerId.
+ */
+function parkMiniPlayer(room: MiniRoom, playerId: string): boolean {
+  if (!room.players.some((p) => p.id === playerId)) return false
+  cancelMiniGrace(room.roomId, playerId)
+  unbindMiniPlayerSockets(room, playerId)
+  if (room.hostId === playerId) {
+    const online = new Set(room.sockets.values())
+    const nextHost = room.players.find((p) => p.id !== playerId && online.has(p.id))
+    if (nextHost) room.hostId = nextHost.id
+  }
+  return true
+}
+
 /**
  * Quita al jugador (salida voluntaria o lobby).
  * - Vacía → destruye la sala.
- * - Partida empezada → abandono real: sin vacantSeat; el rival vuelve a lobby.
+ * - Partida empezada 2P → abandono real; el rival vuelve a lobby.
  * - Lobby → reinicia estado para quien quede.
- * (La pausa por desconexión NO usa esto: el jugador sigue en el roster.)
+ * (La pausa por desconexión / park 3+ NO usa esto: el jugador sigue en el roster.)
  */
 function removeMiniPlayer(room: MiniRoom, playerId: string): boolean {
   cancelMiniGrace(room.roomId, playerId)
@@ -971,8 +992,9 @@ io.on('connection', (socket) => {
 
   /**
    * Salida voluntaria (menú / «Volver al lobby»).
-   * Abandono real: sin vacantSeat. Si queda alguien en partida, vuelve a lobby.
-   * (Desconexión temporal ≠ esto: el jugador sigue en roster y puede «Regresar».)
+   * - Partida empezada (2 o 3+): park → pausa sin reiniciar; puede volver.
+   * - Lobby (aún no empieza): abandono → reinicia estado para quien quede.
+   * Si cambia de juego (leaveOtherMiniRooms), sí se elimina del roster.
    */
   socket.on('leaveMiniRoom', () => {
     if (!inMini || !currentRoomId || !currentPlayerId) {
@@ -988,6 +1010,10 @@ io.on('connection', (socket) => {
     inMini = false
     if (!room) return
 
+    if (shouldParkOnLeave(room)) {
+      if (parkMiniPlayer(room, playerId)) emitMiniRoom(room)
+      return
+    }
     if (removeMiniPlayer(room, playerId)) emitMiniRoom(room)
   })
 

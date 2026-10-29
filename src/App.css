@@ -705,11 +705,21 @@
 }
 
 .brand-shell[class*='theme-'] > .brand-stage {
+  --lobby-veil: linear-gradient(
+    180deg,
+    rgba(6, 12, 20, 0.2) 0%,
+    rgba(8, 16, 26, 0.45) 36%,
+    rgba(8, 16, 26, 0.7) 100%
+  );
   position: relative;
   isolation: isolate;
+  background-image: var(--lobby-veil), var(--lobby-banner);
   background-size: cover;
-  background-position: center;
+  /* Título del banner (arriba-izq) visible sobre la card */
+  background-position: left 12% top 0%;
   background-repeat: no-repeat;
+  /* Empuja un poco la card hacia abajo para dejar franja de título */
+  padding-top: clamp(2.25rem, 9vh, 5rem);
 }
 
 .brand-shell[class*='theme-'] > .brand-stage > * {
@@ -721,45 +731,42 @@
   background: #10233a;
 }
 .brand-shell.theme-puzzle > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(12, 28, 48, 0.52), rgba(18, 40, 68, 0.48)),
-    url('/hub/puzzle.jpg');
+  --lobby-banner: url('/hub/puzzle.jpg');
 }
 
 .brand-shell.theme-connect4 {
   background: #1c140e;
 }
 .brand-shell.theme-connect4 > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(28, 16, 10, 0.52), rgba(18, 28, 42, 0.48)),
-    url('/hub/connect4.jpg');
+  --lobby-banner: url('/hub/connect4.jpg');
 }
 
 .brand-shell.theme-battleship {
   background: #0a2438;
 }
 .brand-shell.theme-battleship > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(8, 28, 48, 0.55), rgba(12, 48, 72, 0.5)),
-    url('/hub/battleship.jpg');
+  --lobby-banner: url('/hub/battleship.jpg');
 }
 
 .brand-shell.theme-wyr {
   background: #181428;
 }
 .brand-shell.theme-wyr > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(12, 18, 36, 0.52), rgba(28, 22, 18, 0.48)),
-    url('/hub/wyr.jpg');
+  --lobby-banner: url('/hub/wyr.jpg');
 }
 
 .brand-shell.theme-uno {
   background: #0c1a14;
 }
 .brand-shell.theme-uno > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(8, 22, 14, 0.52), rgba(20, 12, 18, 0.48)),
-    url('/hub/uno.jpg');
+  --lobby-banner: url('/hub/uno.jpg');
+}
+
+@media (max-width: 720px) {
+  .brand-shell[class*='theme-'] > .brand-stage {
+    background-position: left 6% top 4%;
+    padding-top: clamp(1.35rem, 5vh, 2.5rem);
+  }
 }
 
 .brand-shell[class*='theme-'] .shell-card,
@@ -6512,9 +6519,7 @@
   background: #071a16;
 }
 .brand-shell.theme-epidemia > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(6, 23, 19, 0.52), rgba(10, 41, 37, 0.48)),
-    url('/hub/epidemia.jpg');
+  --lobby-banner: url('/hub/epidemia.jpg');
 }
 
 .game-card.accent-epidemia {
@@ -7586,9 +7591,7 @@
   background: #0c1220;
 }
 .brand-shell.theme-ahorcado > .brand-stage {
-  background-image:
-    linear-gradient(165deg, rgba(8, 14, 28, 0.52), rgba(15, 23, 42, 0.48)),
-    url('/hub/ahorcado.jpg');
+  --lobby-banner: url('/hub/ahorcado.jpg');
 }
 
 .mini-game.ah-theme {

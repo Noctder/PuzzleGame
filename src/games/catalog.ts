@@ -16,6 +16,8 @@ export type GameInfo = {
   ready: boolean
   /** Clase de acento visual en el hub */
   accent: string
+  /** Banner del hub (public/hub/…) */
+  banner: string
 }
 
 export const GAMES: GameInfo[] = [
@@ -26,6 +28,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Tranquilo · cooperativo',
     ready: true,
     accent: 'accent-puzzle',
+    banner: '/hub/puzzle.jpg',
   },
   {
     id: 'connect4',
@@ -34,6 +37,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Rápido · versus',
     ready: true,
     accent: 'accent-c4',
+    banner: '/hub/connect4.jpg',
   },
   {
     id: 'battleship',
@@ -42,6 +46,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Estratégico · versus',
     ready: true,
     accent: 'accent-bn',
+    banner: '/hub/battleship.jpg',
   },
   {
     id: 'wyr',
@@ -50,6 +55,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Charla · cooperativo',
     ready: true,
     accent: 'accent-wyr',
+    banner: '/hub/wyr.jpg',
   },
   {
     id: 'uno',
@@ -58,6 +64,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Clásico · versus',
     ready: true,
     accent: 'accent-uno',
+    banner: '/hub/uno.jpg',
   },
   {
     id: 'epidemia',
@@ -66,6 +73,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Cartas · versus',
     ready: true,
     accent: 'accent-epidemia',
+    banner: '/hub/epidemia.jpg',
   },
   {
     id: 'bowling',
@@ -74,6 +82,7 @@ export const GAMES: GameInfo[] = [
     tag: 'Rápido · versus',
     ready: true,
     accent: 'accent-bowling',
+    banner: '/hub/bowling.jpg',
   },
   {
     id: 'ahorcado',
@@ -82,5 +91,6 @@ export const GAMES: GameInfo[] = [
     tag: 'Letras · coop / versus',
     ready: true,
     accent: 'accent-ahorcado',
+    banner: '/hub/ahorcado.jpg',
   },
 ]

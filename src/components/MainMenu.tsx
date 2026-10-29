@@ -185,13 +185,25 @@ export function MainMenu({
             <button
               key={game.id}
               type="button"
-              className={`game-card ${game.accent}`}
+              className={`game-card has-banner ${game.accent}`}
               disabled={!connected || !game.ready}
               onClick={() => onSelect(game.id)}
+              aria-label={`${game.title}. ${game.blurb}`}
             >
-              <span className="game-tag">{game.tag}</span>
-              <strong className="game-title">{game.title}</strong>
-              <span className="game-blurb">{game.blurb}</span>
+              <img
+                className="game-card-art"
+                src={game.banner}
+                alt=""
+                width={800}
+                height={498}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+              />
+              <span className="game-card-shade" aria-hidden />
+              <span className="visually-hidden">
+                {game.tag}. {game.title}. {game.blurb}
+              </span>
               <span className="game-cta">{connected ? 'Jugar' : 'Conectando…'}</span>
             </button>
           ))}

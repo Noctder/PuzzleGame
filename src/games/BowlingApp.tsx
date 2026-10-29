@@ -493,9 +493,14 @@ export function BowlingApp({
             <p>
               {myScore} — {oppScore}
             </p>
-            <button type="button" className="primary" onClick={() => socket.emit('bowlRematch')}>
-              Revancha
-            </button>
+            <div className="bowl-victory-actions">
+              <button type="button" className="primary" onClick={() => socket.emit('bowlRematch')}>
+                Revancha
+              </button>
+              <button type="button" className="ghost" onClick={onBack}>
+                Salir
+              </button>
+            </div>
           </div>
         </div>
       )}

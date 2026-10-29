@@ -732,7 +732,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   }
 
   function tryPlay(card: UnoCard) {
-    if (!myTurn || busy) return
+    if (!room || !myTurn || busy) return
 
     if (rules.insane && card.kind === 'num' && pendingDraw === 0) {
       if (combo.includes(card.id)) {
@@ -777,7 +777,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   }
 
   function confirmWild(color: UnoColor) {
-    if (!pendingWild || busy) return
+    if (!room || !pendingWild || busy) return
     if (pendingWild.kind === 'swap' && room.players.length > 2 && !pendingSwapTarget) return
     const card = pendingWild
     const target = pendingWild.kind === 'swap' ? pendingSwapTarget ?? undefined : undefined

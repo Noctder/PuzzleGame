@@ -17,6 +17,7 @@ import {
   type EpiSlot,
 } from './epidemiaLogic'
 import { MiniLobby } from './MiniLobby'
+import { MiniReactDock, MiniReactFloat, useMiniReaction } from './MiniReact'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
@@ -244,6 +245,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   const [cardsOpen, setCardsOpen] = useState(false)
   const handRef = useRef<HTMLDivElement>(null)
   const [handScroll, setHandScroll] = useState({ left: false, right: false })
+  const reaction = useMiniReaction(socket)
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => setRoom(next)
@@ -444,18 +446,30 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
         center={status}
-        leftExtra={
-          <span className="timer subtle">
-            Tú {epi?.scores[myId] ?? 0} · {opponent?.name ?? 'Rival'} {opponent ? (epi?.scores[opponent.id] ?? 0) : 0} · Mazo {epi?.drawCount ?? 0}
-          </span>
-        }
         rightExtra={
           <span className="epi-toolbar-actions">
-            <button type="button" className="ghost mini-rules-btn" onClick={() => setRulesOpen(true)}>
-              Reglas
+            <button
+              type="button"
+              className="epi-icon-btn"
+              onClick={() => setRulesOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
+            >
+              <span className="epi-icon-glyph" aria-hidden>
+                ?
+              </span>
             </button>
-            <button type="button" className="ghost mini-rules-btn" onClick={() => setCardsOpen(true)}>
-              Cartas
+            <button
+              type="button"
+              className="epi-icon-btn"
+              onClick={() => setCardsOpen(true)}
+              title="Cartas"
+              aria-label="Cartas del juego"
+            >
+              <span className="epi-icon-cards" aria-hidden>
+                <span className="epi-icon-card is-back" />
+                <span className="epi-icon-card is-front" />
+              </span>
             </button>
           </span>
         }
@@ -497,7 +511,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                 <span className="epi-deck-card" aria-hidden>
                   <img src={EPI_CARD_BACK_IMAGE} alt="" draggable={false} />
                 </span>
-                <span>Mazo · {epi.drawCount}</span>
+                <span>Mazo</span>
               </div>
               <div className="epi-pile">
                 {epi.discardTop ? (
@@ -510,7 +524,14 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                 <span>Descarte</span>
               </div>
             </div>
-            <p className="epi-action">{epi.lastAction ?? 'Que empiece el brote.'}</p>
+            <p className="epi-scoreline">
+              Tú {epi.scores[myId] ?? 0} · {opponent?.name ?? 'Rival'}{' '}
+              {opponent ? (epi.scores[opponent.id] ?? 0) : 0} · Mazo {epi.drawCount}
+            </p>
+            <div className="epi-action-slot">
+              <MiniReactFloat reaction={reaction} />
+              <p className="epi-action">{epi.lastAction ?? 'Que empiece el brote.'}</p>
+            </div>
             <p className={`epi-hint ${myTurn ? 'is-turn' : ''}`}>{hint}</p>
             {finished && (
               <div className="epi-finish">
@@ -648,6 +669,8 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
           </section>
         </main>
       )}
+
+      {epi && <MiniReactDock socket={socket} />}
 
       {cardsOpen && (
         <div className="epi-rules epi-instructions" role="dialog" aria-modal="true" aria-labelledby="epi-cards-title">

@@ -14,6 +14,8 @@ import type { MiniRoomSnapshot } from './minitypes'
 import { useMiniResume } from './useMiniResume'
 import './bowling.css'
 
+const BOWL_REACT_EMOJIS = ['😈', '😡', '😎', '😴', '😍', '😉', '😭', '😂', '👏', '🔥'] as const
+
 type Props = {
   socket: AppSocket
   connected: boolean
@@ -35,10 +37,20 @@ export function BowlingApp({
   )
   const [rulesOpen, setRulesOpen] = useState(false)
   const [scoreOpen, setScoreOpen] = useState(false)
+  const [reactOpen, setReactOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
+  const [reaction, setReaction] = useState<{ emoji: string; name: string; key: number } | null>(
+    null,
+  )
+  /** Tiro rival en vivo (llega al soltar, antes del resultado). */
+  const [liveRemote, setLiveRemote] = useState<BowlRemoteThrow | null>(null)
   const lastThrowSig = useRef('')
   const localPending = useRef(false)
+  const reactionTimer = useRef(0)
+  const pendingFlash = useRef<string | null>(null)
+  const busyRef = useRef(false)
+  busyRef.current = busy
 
   useEffect(() => {
     const onUpdate = (next: MiniRoomSnapshot) => {
@@ -55,16 +67,85 @@ export function BowlingApp({
           setFlash(action)
           window.setTimeout(() => setFlash(null), 1200)
         } else if (lt.playerId !== getStablePlayerId()) {
-          setFlash(action)
-          window.setTimeout(() => setFlash(null), 2800)
+          // Banner al terminar animación remota (o ya si la pista está quieta).
+          if (busyRef.current) {
+            pendingFlash.current = action
+            setLiveRemote((prev) =>
+              prev &&
+              prev.playerId === lt.playerId &&
+              prev.releasePosition === (lt.releasePosition ?? 0) &&
+              prev.releaseVelocity === (lt.releaseVelocity ?? 0) &&
+              prev.releaseAngle === (lt.releaseAngle ?? 0)
+                ? {
+                    ...prev,
+                    standingAfter: lt.standingAfter,
+                    knocked: lt.knocked,
+                    gutter: lt.gutter,
+                  }
+                : prev,
+            )
+          } else {
+            pendingFlash.current = null
+            setLiveRemote(null)
+            setFlash(action)
+            window.setTimeout(() => setFlash(null), 2800)
+          }
         }
       }
     }
+    const onThrowStart = (payload: {
+      playerId: string
+      pinsBefore: boolean[]
+      releasePosition: number
+      releaseVelocity: number
+      releaseAngle: number
+    }) => {
+      if (payload.playerId === getStablePlayerId()) return
+      if (
+        !Array.isArray(payload.pinsBefore) ||
+        payload.pinsBefore.length !== 10 ||
+        !(payload.releaseVelocity > 0)
+      ) {
+        return
+      }
+      pendingFlash.current = null
+      setLiveRemote({
+        playerId: payload.playerId,
+        pinsBefore: payload.pinsBefore,
+        releasePosition: payload.releasePosition,
+        releaseVelocity: payload.releaseVelocity,
+        releaseAngle: payload.releaseAngle,
+      })
+    }
+    const onReaction = (payload: { playerId: string; name: string; emoji: string }) => {
+      // Solo el rival ve la reacción; quien la envía no.
+      if (payload.playerId === getStablePlayerId()) return
+      window.clearTimeout(reactionTimer.current)
+      setReaction({ emoji: payload.emoji, name: payload.name, key: Date.now() })
+      reactionTimer.current = window.setTimeout(() => setReaction(null), 2200)
+    }
     socket.on('miniRoomUpdated', onUpdate)
+    socket.on('bowlThrowStart', onThrowStart)
+    socket.on('bowlReaction', onReaction)
     return () => {
       socket.off('miniRoomUpdated', onUpdate)
+      socket.off('bowlThrowStart', onThrowStart)
+      socket.off('bowlReaction', onReaction)
+      window.clearTimeout(reactionTimer.current)
     }
   }, [socket])
+
+  // Al terminar la animación, mostrar el flash del resultado (si llegó).
+  useEffect(() => {
+    if (busy) return
+    setLiveRemote(null)
+    const action = pendingFlash.current
+    if (!action) return
+    pendingFlash.current = null
+    setFlash(action)
+    const t = window.setTimeout(() => setFlash(null), 2800)
+    return () => window.clearTimeout(t)
+  }, [busy])
 
   useMiniResume(socket, room, setRoom, 'bowling', playerName)
 
@@ -158,7 +239,7 @@ export function BowlingApp({
   const syncKey = `${bowl.frameIndex}-${bowl.ballIndex}-${bowl.turnPlayerId}-${bowl.pins.join('')}`
 
   const lt = bowl.lastThrow
-  const remoteThrow: BowlRemoteThrow | null =
+  const remoteFromResult: BowlRemoteThrow | null =
     lt &&
     lt.pinsBefore &&
     lt.pinsBefore.length === 10 &&
@@ -175,6 +256,22 @@ export function BowlingApp({
           gutter: lt.gutter,
         }
       : null
+  // Preferir el aviso en vivo (paralelo); si se perdió, caer al lastThrow del room.
+  const remoteThrow: BowlRemoteThrow | null = liveRemote ?? remoteFromResult
+
+  function onLocalRelease(info: {
+    pinsBefore: boolean[]
+    releasePosition: number
+    releaseVelocity: number
+    releaseAngle: number
+  }) {
+    socket.emit('bowlThrowStart', {
+      pinsBefore: info.pinsBefore,
+      releasePosition: info.releasePosition,
+      releaseVelocity: info.releaseVelocity,
+      releaseAngle: info.releaseAngle,
+    })
+  }
 
   function onLocalResult(result: BowlLaneResult) {
     localPending.current = true
@@ -197,10 +294,21 @@ export function BowlingApp({
         localPlayerId={myId}
         players={room.players}
         center={status}
+        playerLabel={(p) => `${p.name} (${bowl.scoreByPlayer?.[p.id]?.scoreTotal ?? 0})`}
         rightExtra={
-          <button type="button" className="ghost mini-rules-btn" onClick={() => setRulesOpen(true)}>
-            Reglas
-          </button>
+          <span className="bowl-toolbar-actions">
+            <button
+              type="button"
+              className="bowl-icon-btn"
+              onClick={() => setRulesOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
+            >
+              <span className="bowl-icon-glyph" aria-hidden>
+                ?
+              </span>
+            </button>
+          </span>
         }
         onMenu={onBack}
         waitingRejoin={room.waitingRejoin}
@@ -215,6 +323,7 @@ export function BowlingApp({
             remoteThrow={remoteThrow}
             localPlayerId={myId}
             onLocalResult={onLocalResult}
+            onLocalRelease={onLocalRelease}
             onBusyChange={setBusy}
           />
 
@@ -245,6 +354,11 @@ export function BowlingApp({
           </div>
 
           <div className="bowl-lane-banner" aria-live="polite">
+            {reaction && (
+              <div key={reaction.key} className="bowl-react-float" title={reaction.name}>
+                <span className="bowl-react-float-emoji">{reaction.emoji}</span>
+              </div>
+            )}
             {flash ? (
               <p className={`bowl-lane-banner-text ${flash.includes('canaleta') ? 'is-gutter' : 'is-flash'}`}>
                 {flash}
@@ -258,6 +372,35 @@ export function BowlingApp({
                 Toca la bola, muévela y desliza hacia los pinos
               </p>
             ) : null}
+          </div>
+
+          <div className={`bowl-react-dock${reactOpen ? ' is-open' : ''}`}>
+            {reactOpen && (
+              <div className="bowl-react-picker" role="listbox" aria-label="Reacciones">
+                {BOWL_REACT_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className="bowl-react-option"
+                    onClick={() => {
+                      socket.emit('bowlReact', { emoji })
+                      setReactOpen(false)
+                    }}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="bowl-react-fab"
+              aria-expanded={reactOpen}
+              aria-label="Enviar reacción"
+              onClick={() => setReactOpen((v) => !v)}
+            >
+              😊
+            </button>
           </div>
         </div>
       </div>

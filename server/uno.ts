@@ -216,10 +216,14 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
   const top = state.discardPile[state.discardPile.length - 1]
   if (!top) return false
 
+  const rules = state.rules ?? DEFAULT_UNO_RULES
+  const untilPlayable = Boolean(rules.drawUntilPlayable)
+  const maxDraw = untilPlayable ? 120 : 1
+
   let drawn = 0
   let reshuffled = false
 
-  while (drawn < 120) {
+  while (drawn < maxDraw) {
     if (ensureDrawPile(state)) reshuffled = true
     if (state.drawPile.length === 0) break
 
@@ -237,6 +241,7 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
       state.lastDrawCount = drawn
       state.lastReshuffled = reshuffled
       state.lastPlayedCards = []
+      // Oficial: si la carta robada sirve, puedes jugarla (sigues en turno).
       keepTurn(state, playerId)
       return true
     }
@@ -250,7 +255,11 @@ export function applyUnoDraw(state: UnoState, playerId: string): boolean {
     return false
   }
 
-  let msg = `Robó ${drawn} (sin jugable)`
+  let msg = untilPlayable
+    ? `Robó ${drawn} (sin jugable)`
+    : drawn === 1
+      ? 'Robó 1 carta'
+      : `Robó ${drawn} cartas`
   if (reshuffled) msg += ' · mazo barajado'
   state.lastAction = msg
   state.lastDrawCount = drawn

@@ -45,7 +45,7 @@ export function MiniToolbar({
               <span />
               <span />
             </span>
-            Sala {roomId}
+            <span className="room-code-label">Sala {roomId}</span>
           </button>
           {leftExtra}
         </div>

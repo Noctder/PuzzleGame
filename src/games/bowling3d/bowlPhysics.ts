@@ -453,6 +453,54 @@ class BowlPhysics {
 		}
 		return amount;
 	}
+
+	/** ¿La bola está en contacto con algún pino? */
+	hasBallPinContact() {
+		if (!this.ballBody || !this.dispatcher || !this.pinBodies) {
+			return false;
+		}
+		var n = this.dispatcher.getNumManifolds();
+		for (var i = 0; i < n; i++) {
+			var manifold = this.dispatcher.getManifoldByIndexInternal(i);
+			if (!manifold || manifold.getNumContacts() < 1) {
+				continue;
+			}
+			var b0 = Ammo.castObject(manifold.getBody0(), Ammo.btRigidBody);
+			var b1 = Ammo.castObject(manifold.getBody1(), Ammo.btRigidBody);
+			var ballInPair = b0 === this.ballBody || b1 === this.ballBody;
+			if (!ballInPair) {
+				continue;
+			}
+			var other = b0 === this.ballBody ? b1 : b0;
+			for (var p = 0; p < this.pinBodies.length; p++) {
+				if (this.pinBodies[p] && this.pinBodies[p] === other) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Pinos ya se movieron (respaldo si el manifold no dispara a tiempo). */
+	pinsAreDisturbed() {
+		if (!this.pinBodies) {
+			return false;
+		}
+		for (var i = 0; i < this.pinBodies.length; i++) {
+			var pinBody = this.pinBodies[i];
+			if (!pinBody) {
+				continue;
+			}
+			var lv = pinBody.getLinearVelocity();
+			var av = pinBody.getAngularVelocity();
+			var lin = lv.x() * lv.x() + lv.y() * lv.y() + lv.z() * lv.z();
+			var ang = av.x() * av.x() + av.y() * av.y() + av.z() * av.z();
+			if (lin > 0.08 || ang > 1.2) {
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 

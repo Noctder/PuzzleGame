@@ -1215,6 +1215,37 @@ io.on('connection', (socket) => {
     emitMiniRoom(room)
   })
 
+  socket.on('bowlThrowStart', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.bowlFull || !room.started) return
+    if (room.bowlFull.phase !== 'playing' || room.bowlFull.turnPlayerId !== currentPlayerId) return
+    const releasePosition = Number(payload?.releasePosition)
+    const releaseVelocity = Number(payload?.releaseVelocity)
+    const releaseAngle = Number(payload?.releaseAngle)
+    const pinsBefore = Array.isArray(payload?.pinsBefore)
+      ? payload.pinsBefore.map((v: unknown) => Boolean(v)).slice(0, 10)
+      : null
+    if (
+      !Number.isFinite(releasePosition) ||
+      !Number.isFinite(releaseVelocity) ||
+      !Number.isFinite(releaseAngle) ||
+      !pinsBefore ||
+      pinsBefore.length !== 10
+    ) {
+      return
+    }
+    // Solo al rival: anima en paralelo mientras el tirador termina la física.
+    socket.to(currentRoomId).emit('bowlThrowStart', {
+      playerId: currentPlayerId,
+      pinsBefore,
+      releasePosition,
+      releaseVelocity,
+      releaseAngle,
+    })
+  })
+
   socket.on('bowlThrow', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
@@ -1249,6 +1280,38 @@ io.on('connection', (socket) => {
     emitMiniRoom(room)
   })
 
+  const MINI_REACT_OK = new Set(['😈', '😡', '😎', '😴', '😍', '😉', '😭', '😂', '👏', '🔥'])
+  const miniReactAt = new Map<string, number>()
+
+  function emitMiniReaction(event: 'bowlReaction' | 'miniReaction', emojiRaw: unknown) {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room.started) return
+    if (event === 'bowlReaction' && (room.kind !== 'bowling' || !room.bowlFull)) return
+    const emoji = String(emojiRaw ?? '')
+    if (!MINI_REACT_OK.has(emoji)) return
+    const now = Date.now()
+    const prev = miniReactAt.get(currentPlayerId) ?? 0
+    if (now - prev < 1800) return
+    miniReactAt.set(currentPlayerId, now)
+    const name = room.players.find((p) => p.id === currentPlayerId)?.name ?? 'Jugador'
+    // Solo el rival; el emisor no recibe su propia reacción.
+    socket.to(currentRoomId).emit(event, {
+      playerId: currentPlayerId,
+      name,
+      emoji,
+    })
+  }
+
+  socket.on('bowlReact', (payload) => {
+    emitMiniReaction('bowlReaction', payload?.emoji)
+  })
+
+  socket.on('miniReact', (payload) => {
+    emitMiniReaction('miniReaction', payload?.emoji)
+  })
+
   socket.on('ahGuess', (payload) => {
     if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
@@ -1280,15 +1343,17 @@ io.on('connection', (socket) => {
   })
 
   socket.on('unoSetRules', (payload) => {
-    if (!currentRoomId || !inMini) return
+    if (!currentRoomId || !inMini || !currentPlayerId) return
     const room = miniRooms.get(currentRoomId)
     if (!room || miniPausedForRejoin(room)) return
     if (!room?.unoFull) return
+    if (room.hostId !== currentPlayerId) return
     const cur = room.unoFull.rules ?? DEFAULT_UNO_RULES
     const next: UnoHouseRules = {
       stackPlus: Boolean(payload?.stackPlus ?? cur.stackPlus),
       insane: Boolean(payload?.insane ?? cur.insane),
       swapCard: Boolean(payload?.swapCard ?? cur.swapCard),
+      drawUntilPlayable: Boolean(payload?.drawUntilPlayable ?? cur.drawUntilPlayable),
     }
     room.unoFull = applyUnoRules(room.unoFull, room.players, next)
     room.started = true

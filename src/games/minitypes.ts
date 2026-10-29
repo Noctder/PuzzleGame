@@ -221,7 +221,18 @@ export type MiniClientToServer = {
     releaseVelocity?: number
     releaseAngle?: number
   }) => void
+  /** Aviso inmediato al soltar (para que el rival anime en paralelo). */
+  bowlThrowStart: (payload: {
+    pinsBefore: boolean[]
+    releasePosition: number
+    releaseVelocity: number
+    releaseAngle: number
+  }) => void
   bowlRematch: () => void
+  /** Reacción burlesca (emoji) hacia el rival. */
+  bowlReact: (payload: { emoji: string }) => void
+  /** Reacción compartida entre minijuegos (solo la ve el rival). */
+  miniReact: (payload: { emoji: string }) => void
   ahGuess: (payload: { letter: string }) => void
   ahPickCard: (payload: { cardId: string }) => void
   /** Solo anfitrión; puede cambiar modo en la revancha */
@@ -230,4 +241,13 @@ export type MiniClientToServer = {
 
 export type MiniServerToClient = {
   miniRoomUpdated: (room: MiniRoomSnapshot) => void
+  bowlReaction: (payload: { playerId: string; name: string; emoji: string }) => void
+  miniReaction: (payload: { playerId: string; name: string; emoji: string }) => void
+  bowlThrowStart: (payload: {
+    playerId: string
+    pinsBefore: boolean[]
+    releasePosition: number
+    releaseVelocity: number
+    releaseAngle: number
+  }) => void
 }

@@ -18,6 +18,7 @@ import {
   type BnSfxKind,
 } from './bnSfx'
 import { MiniLobby } from './MiniLobby'
+import { MiniReactDock, MiniReactFloat, useMiniReaction } from './MiniReact'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { BnShipDef, MiniRoomSnapshot } from './minitypes'
@@ -47,9 +48,14 @@ export function BattleshipApp({
   const [rulesOpen, setRulesOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sfxLevels, setSfxLevels] = useState(() => getBnSfxLevels())
+  const reaction = useMiniReaction(socket)
   const lastSfxKey = useRef<string | null>(null)
   /** Evita reproducir el lastShot viejo al entrar / reenganchar a la sala. */
   const sfxReady = useRef(false)
+  /** Imagen Agua/Tocado/Hundido en el slot compartido (luego vuelve el turno). */
+  const [shotBannerSrc, setShotBannerSrc] = useState<string | null>(null)
+  const shotBannerKey = useRef<string | null>(null)
+  const shotBannerReady = useRef(false)
 
   function changeSfxLevel(kind: BnSfxKind, next: number) {
     setBnSfxLevel(kind, next)
@@ -103,6 +109,9 @@ export function BattleshipApp({
     if (room.bn.phase === 'placing') {
       lastSfxKey.current = null
       sfxReady.current = true
+      shotBannerKey.current = null
+      shotBannerReady.current = true
+      setShotBannerSrc(null)
       return
     }
 
@@ -120,6 +129,34 @@ export function BattleshipApp({
     lastSfxKey.current = key
     playBnShotResult(shot!.result)
   }, [room?.roomId, room?.bn, room?.bn?.lastShot, room?.bn?.phase])
+
+  useEffect(() => {
+    if (!room?.bn) return
+    const phase = room.bn.phase
+    const shot = room.bn.lastShot
+    const key =
+      shot && phase !== 'placing' && phase !== 'finished'
+        ? `${shot.by}:${shot.row},${shot.col}:${shot.result}`
+        : null
+
+    if (!shotBannerReady.current) {
+      shotBannerKey.current = key
+      shotBannerReady.current = true
+      return
+    }
+
+    if (!key || key === shotBannerKey.current) return
+    shotBannerKey.current = key
+    const src =
+      shot!.result === 'miss'
+        ? BN.labelAgua
+        : shot!.result === 'sunk'
+          ? BN.labelHundido
+          : BN.labelTocado
+    setShotBannerSrc(src)
+    const t = window.setTimeout(() => setShotBannerSrc(null), 2000)
+    return () => window.clearTimeout(t)
+  }, [room?.bn?.lastShot, room?.bn?.phase, room?.roomId])
 
 
 
@@ -162,19 +199,15 @@ export function BattleshipApp({
 
   const myTurn = Boolean(bn && bn.phase === 'battle' && bn.turnPlayerId === myId)
 
-  const status = !bn
-    ? '…'
-    : bn.phase === 'placing'
-      ? bn.meReady
-        ? bn.opponentReady
-          ? '¡A combatir!'
-          : 'Esperando flota rival…'
-        : 'Coloca tus barcos'
-      : bn.phase === 'finished'
-        ? `Gana ${winnerName}`
-        : myTurn
-          ? 'Tu turno · dispara'
-          : 'Turno de tu pareja'
+  // El estado de turno / disparo va en el slot del banner (header en una sola fila).
+  const status = ''
+
+  const turnBanner =
+    bn?.phase === 'battle'
+      ? myTurn
+        ? 'Tu turno · dispara'
+        : 'Turno de tu pareja'
+      : null
 
   function onOwnCell(row: number, col: number) {
     if (!bn || bn.phase !== 'placing' || bn.meReady || !selectedShipId) return
@@ -212,15 +245,6 @@ export function BattleshipApp({
     socket.emit('bnFire', { row, col })
   }
 
-  const lastLabel =
-    bn?.lastShot && bn.phase !== 'finished'
-      ? bn.lastShot.result === 'miss'
-        ? BN.labelAgua
-        : bn.lastShot.result === 'sunk'
-          ? BN.labelHundido
-          : BN.labelTocado
-      : null
-
   const iWon = Boolean(bn?.winnerId && bn.winnerId === myId)
 
   return (
@@ -234,22 +258,30 @@ export function BattleshipApp({
         center={status}
         playerLabel={(p) => `${p.name} (${bn?.scores[p.id] ?? 0})`}
         rightExtra={
-          <div className="bn-toolbar-actions">
+          <span className="bn-toolbar-actions">
             <button
               type="button"
-              className="ghost mini-rules-btn"
-              onClick={() => setSettingsOpen(true)}
-            >
-              Ajustes
-            </button>
-            <button
-              type="button"
-              className="ghost mini-rules-btn"
+              className="bn-icon-btn"
               onClick={() => setRulesOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
             >
-              Reglas
+              <span className="bn-icon-glyph" aria-hidden>
+                ?
+              </span>
             </button>
-          </div>
+            <button
+              type="button"
+              className="bn-icon-btn"
+              onClick={() => setSettingsOpen(true)}
+              title="Ajustes"
+              aria-label="Ajustes de sonido"
+            >
+              <span className="bn-icon-glyph is-gear" aria-hidden>
+                ⚙
+              </span>
+            </button>
+          </span>
         }
       />
 
@@ -397,6 +429,9 @@ export function BattleshipApp({
       >
         {bn?.phase === 'placing' && (
           <>
+            <div className="bn-react-stage is-placing" aria-hidden={!reaction}>
+              <MiniReactFloat reaction={reaction} />
+            </div>
             <h2 className="mini-play-title">
               {bn.meReady ? 'Flota lista. Esperando a tu pareja…' : 'Coloca tu flota'}
             </h2>
@@ -424,8 +459,8 @@ export function BattleshipApp({
                           className="bn-ship-chip-ico"
                           draggable={false}
                         />
-                        {s.length}
-                        {s.cells ? ' ✓' : ''}
+                        <span className="bn-ship-chip-len">{s.length}</span>
+                        {s.cells ? <span className="bn-ship-chip-ok" aria-hidden>✓</span> : null}
                       </button>
                     ))}
                   </div>
@@ -474,10 +509,16 @@ export function BattleshipApp({
 
         {(bn?.phase === 'battle' || bn?.phase === 'finished') && (
           <>
-            <div className="bn-shot-banner-slot" aria-hidden={!lastLabel}>
-              {lastLabel ? (
-                <img className="bn-shot-banner" src={lastLabel} alt="" draggable={false} />
-              ) : null}
+            <div className="bn-shot-banner-slot" aria-live="polite">
+              {shotBannerSrc ? (
+                <img className="bn-shot-banner" src={shotBannerSrc} alt="" draggable={false} />
+              ) : turnBanner ? (
+                <p className={`bn-turn-banner ${myTurn ? 'is-mine' : 'is-wait'}`}>{turnBanner}</p>
+              ) : (
+                <p className="bn-turn-banner is-placeholder" aria-hidden>
+                  &nbsp;
+                </p>
+              )}
             </div>
             <div className="bn-battle">
               <BnGrid
@@ -490,6 +531,9 @@ export function BattleshipApp({
                 highlight
                 showShips={(bn.enemySunkShips ?? []).length > 0}
               />
+              <div className="bn-react-stage is-battle" aria-hidden={!reaction}>
+                <MiniReactFloat reaction={reaction} />
+              </div>
               <BnGrid
                 size={size}
                 cells={bn.myGrid}
@@ -503,6 +547,8 @@ export function BattleshipApp({
           </>
         )}
       </div>
+
+      {bn && <MiniReactDock socket={socket} />}
 
       {bn?.phase === 'finished' && (
         <div className="bn-victory" role="dialog" aria-modal="true" aria-labelledby="bn-victory-title">

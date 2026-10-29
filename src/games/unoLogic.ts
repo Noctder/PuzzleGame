@@ -10,12 +10,15 @@ export type UnoHouseRules = {
   insane: boolean
   /** Incluir carta de intercambio de manos */
   swapCard: boolean
+  /** Robar del mazo hasta sacar una jugable (si no, solo 1 carta como en Uno clásico) */
+  drawUntilPlayable: boolean
 }
 
 export const DEFAULT_UNO_RULES: UnoHouseRules = {
   stackPlus: false,
   insane: false,
   swapCard: false,
+  drawUntilPlayable: false,
 }
 
 export type UnoCard = {

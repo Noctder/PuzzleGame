@@ -13,6 +13,7 @@ import {
   type UnoHouseRules,
 } from './unoLogic'
 import { MiniLobby } from './MiniLobby'
+import { MiniReactDock, MiniReactFloat, useMiniReaction } from './MiniReact'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
@@ -154,7 +155,8 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const [busy, setBusy] = useState(false)
   const [discardPop, setDiscardPop] = useState(false)
   const [reshuffling, setReshuffling] = useState(false)
-  const [rulesOpen, setRulesOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [combo, setCombo] = useState<string[]>([])
   /** Cartas al final de la mano aún no reveladas (van apareciendo con cada vuelo) */
   const [handHide, setHandHide] = useState(0)
@@ -177,6 +179,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   /** Mantener el conteo visual del rival mientras vuelan cartas del combo */
   const [oppVisualPad, setOppVisualPad] = useState(0)
   const [handScroll, setHandScroll] = useState({ left: false, right: false })
+  const reaction = useMiniReaction(socket)
 
   const discardRef = useRef<HTMLDivElement>(null)
   const drawRef = useRef<HTMLButtonElement>(null)
@@ -557,7 +560,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const waiting = room.players.length < 2 && !room.started
   const uno = room.uno
   const myId = getStablePlayerId()
-  const rules: UnoHouseRules = uno?.rules ?? DEFAULT_UNO_RULES
+  const rules: UnoHouseRules = { ...DEFAULT_UNO_RULES, ...(uno?.rules ?? {}) }
   const pendingDraw = uno?.pendingDraw ?? 0
 
   if (waiting) {
@@ -759,9 +762,10 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     window.setTimeout(() => setBusy(false), 3200)
   }
 
-  function openRules() {
-    setDraftRules({ ...rules })
-    setRulesOpen(true)
+  function openSettings() {
+    if (room?.hostId !== getStablePlayerId()) return
+    setDraftRules({ ...DEFAULT_UNO_RULES, ...rules })
+    setSettingsOpen(true)
   }
 
   function toggleDraftRule(key: keyof UnoHouseRules) {
@@ -771,15 +775,16 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     })
   }
 
-  function closeRules() {
+  function closeSettings() {
     const draft = draftRules
-    setRulesOpen(false)
+    setSettingsOpen(false)
     setDraftRules(null)
-    if (!draft) return
+    if (!draft || room?.hostId !== getStablePlayerId()) return
     const changed =
       draft.stackPlus !== rules.stackPlus ||
       draft.insane !== rules.insane ||
-      draft.swapCard !== rules.swapCard
+      draft.swapCard !== rules.swapCard ||
+      draft.drawUntilPlayable !== rules.drawUntilPlayable
     if (!changed) return
     setCombo([])
     socket.emit('unoSetRules', draft)
@@ -804,6 +809,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   // Usar `busy` (estado) en render; `playSeqActive` solo en handlers/efectos
   const showComboDock = rules.insane && combo.length > 0 && myTurn && !busy
   const hideHint = showComboDock || busy || flyingOut.size > 0
+  const isHost = room.hostId === myId
 
   return (
     <div className={`mini-game uno-theme ${showComboDock ? 'has-combo-dock' : ''}`}>
@@ -816,15 +822,32 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         center={status}
         playerLabel={(p) => `${p.name} (${uno?.scores[p.id] ?? 0})`}
         rightExtra={
-          <button
-            type="button"
-            className="uno-rules-btn"
-            onClick={openRules}
-            title="Reglas extras"
-            aria-label="Reglas extras"
-          >
-            Reglas
-          </button>
+          <span className="uno-toolbar-actions">
+            <button
+              type="button"
+              className="uno-icon-btn"
+              onClick={() => setHelpOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
+            >
+              <span className="uno-icon-glyph" aria-hidden>
+                ?
+              </span>
+            </button>
+            {isHost && (
+              <button
+                type="button"
+                className="uno-icon-btn"
+                onClick={openSettings}
+                title="Ajustes"
+                aria-label="Ajustes de partida"
+              >
+                <span className="uno-icon-glyph is-gear" aria-hidden>
+                  ⚙
+                </span>
+              </button>
+            )}
+          </span>
         }
       />
 
@@ -853,6 +876,10 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
           <span className="uno-count-badge">{oppShown} cartas</span>
         </div>
 
+        <div className="uno-react-stage" aria-hidden={!reaction}>
+          <MiniReactFloat reaction={reaction} />
+        </div>
+
         <div className="uno-table">
           <button
             ref={drawRef}
@@ -867,7 +894,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
                 ? `Tomar +${pendingDraw}`
                 : playable.size > 0
                   ? 'Tienes cartas jugables'
-                  : 'Robar hasta una jugable'
+                  : rules.drawUntilPlayable
+                    ? 'Robar hasta una jugable'
+                    : 'Robar 1 carta'
             }
           >
             <img src="/uno/back.jpg" alt="Mazo" draggable={false} />
@@ -964,10 +993,14 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
                   ? rules.insane
                     ? 'Toca una carta. Si tienes varias del mismo número, puedes hacer combo.'
                     : 'Toca una carta resaltada para jugar.'
-                  : 'Sin jugada: toca el mazo (roba hasta una que sirva).'
+                  : rules.drawUntilPlayable
+                    ? 'Sin jugada: toca el mazo (roba hasta una que sirva).'
+                    : 'Sin jugada: toca el mazo (robas 1 carta).'
               : '\u00a0'}
         </p>
       </div>
+
+      <MiniReactDock socket={socket} />
 
       {showComboDock && (
         <div className="uno-combo-dock" role="toolbar" aria-label="Confirmar combo">
@@ -1059,20 +1092,63 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         </div>
       )}
 
-      {rulesOpen && draftRules && (
+      {helpOpen && (
         <div
           className="uno-rules-modal"
           role="dialog"
           aria-modal="true"
+          aria-label="Reglas del juego"
           onClick={(e) => {
-            if (e.target === e.currentTarget) closeRules()
+            if (e.target === e.currentTarget) setHelpOpen(false)
+          }}
+        >
+          <div className="uno-rules-card uno-help-card">
+            <p className="uno-rules-eyebrow">¡Uno!</p>
+            <h2>Cómo jugar</h2>
+            <ol className="uno-help-list">
+              <li>
+                En tu turno juega una carta que coincida en <strong>color</strong> o{' '}
+                <strong>número/símbolo</strong> con el descarte.
+              </li>
+              <li>
+                Si no tienes jugada, toca el <strong>mazo</strong> y robas <strong>1 carta</strong>.
+                Si sirve, puedes jugarla; si no, pasa el turno. (Con +2/+4 acumulado tomas esa
+                pena.)
+              </li>
+              <li>
+                Especiales: <strong>Salto</strong>, <strong>Reversa</strong>, <strong>+2</strong>,{' '}
+                <strong>Comodín</strong> y <strong>+4</strong> (elige color).
+              </li>
+              <li>
+                Quien se quede sin cartas gana la ronda. El marcador suma puntos según las cartas
+                del rival.
+              </li>
+            </ol>
+            <p className="uno-rules-note uno-help-host-note">
+              <strong>El anfitrión puede agregar nuevas reglas</strong>
+            </p>
+            <button type="button" className="primary" onClick={() => setHelpOpen(false)}>
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && draftRules && isHost && (
+        <div
+          className="uno-rules-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajustes de partida"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSettings()
           }}
         >
           <div className="uno-rules-card">
-            <p className="uno-rules-eyebrow">Reglas extras</p>
-            <h2>Emoción al gusto</h2>
+            <p className="uno-rules-eyebrow">Ajustes</p>
+            <h2>Reglas extras</h2>
             <p className="uno-rules-note">
-              Marca lo que quieras. Al cerrar se aplica y se reinicia la ronda una sola vez (se
+              Solo el anfitrión puede cambiarlas. Al cerrar se aplica y se reinicia la ronda (se
               mantiene el marcador).
             </p>
 
@@ -1119,7 +1195,22 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
               </span>
             </label>
 
-            <button type="button" className="ghost" onClick={closeRules}>
+            <label className="uno-rule-row">
+              <input
+                type="checkbox"
+                checked={draftRules.drawUntilPlayable}
+                onChange={() => toggleDraftRule('drawUntilPlayable')}
+              />
+              <span>
+                <strong>Robar hasta jugable</strong>
+                <small>
+                  Si no puedes jugar, sigues robando del mazo hasta sacar una carta que sirva (en
+                  lugar de solo 1, como en Uno clásico).
+                </small>
+              </span>
+            </label>
+
+            <button type="button" className="ghost" onClick={closeSettings}>
               Cerrar
             </button>
           </div>

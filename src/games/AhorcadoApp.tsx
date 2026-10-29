@@ -454,22 +454,38 @@ export function AhorcadoApp({
   const opp = room.players.find((p) => p.id !== myId)
   const oppScore = opp && ah?.scores ? (ah.scores[opp.id] ?? 0) : 0
 
-  let status = '…'
-  if (!ah) status = '…'
-  else if (ah.phase === 'picking') {
-    status = ah.myPickId
-      ? ah.opponentPicked
-        ? '¡Listos!'
-        : 'Esperando al rival…'
-      : 'Elige tu carta'
-  } else if (versus && finished) {
-    if (ah.winnerId === myId) status = '¡Ganaste!'
-    else if (ah.winnerId) status = 'Perdiste…'
-    else status = 'Fin de ronda'
-  } else if (!versus && ah.phase === 'won') status = '¡Lo lograron!'
-  else if (!versus && ah.phase === 'lost') status = 'Se ahorcaron…'
-  else if (myTurn) status = 'Tu turno · elige una letra'
-  else status = `Turno de ${turnName}`
+  // El turno / estado van en el banner del área de juego (no en el header).
+  const status = ''
+
+  type BannerTone = 'turn' | 'wait' | 'pick' | 'ready' | 'hit' | 'miss'
+  let bannerText: string | null = null
+  let bannerTone: BannerTone = 'wait'
+  if (flash === 'hit') {
+    bannerText = '¡Acertaste!'
+    bannerTone = 'hit'
+  } else if (flash === 'miss') {
+    bannerText = 'Fallaste…'
+    bannerTone = 'miss'
+  } else if (ah?.phase === 'picking') {
+    if (!ah.myPickId) {
+      bannerText = 'Elige tu carta'
+      bannerTone = 'pick'
+    } else if (!ah.opponentPicked) {
+      bannerText = 'Esperando al rival…'
+      bannerTone = 'wait'
+    } else {
+      bannerText = '¡Listos!'
+      bannerTone = 'ready'
+    }
+  } else if (ah?.phase === 'playing' && !finished) {
+    if (myTurn) {
+      bannerText = 'Tu turno · elige una letra'
+      bannerTone = 'turn'
+    } else {
+      bannerText = `Turno de ${turnName}`
+      bannerTone = 'wait'
+    }
+  }
 
   function guess(letter: string) {
     if (!ah || !myTurn || ah.phase !== 'playing') return
@@ -492,6 +508,24 @@ export function AhorcadoApp({
 
   const keyboardGuessed = versus ? (ah?.myBoard?.guessed ?? []) : (ah?.guessed ?? [])
   const keyboardMask = versus ? (ah?.myBoard?.mask ?? []) : (ah?.mask ?? [])
+  const showKeyboard = Boolean(ah && ah.phase === 'playing' && (!versus || ah.myBoard))
+  const scoreLabel = ah
+    ? versus
+      ? `Tú ${myScore} · ${opp?.name ?? 'Rival'} ${oppScore}`
+      : `✓ ${ah.wins} · ✗ ${ah.losses}`
+    : ''
+
+  const turnBanner = (
+    <div className="ah-banner-slot" aria-live="polite">
+      {bannerText ? (
+        <p className={`ah-turn-banner is-${bannerTone}`}>{bannerText}</p>
+      ) : (
+        <p className="ah-turn-banner is-placeholder" aria-hidden>
+          &nbsp;
+        </p>
+      )}
+    </div>
+  )
 
   return (
     <div className={`mini-game ah-theme ${flash ? `is-flash-${flash}` : ''}`}>
@@ -503,23 +537,20 @@ export function AhorcadoApp({
         onMenu={onBack}
         center={status}
         playerLabel={(p) => p.name}
-        leftExtra={
-          ah ? (
-            <span className="ah-score-chip">
-              {versus
-                ? `${myScore} – ${oppScore}`
-                : `✓ ${ah.wins} · ✗ ${ah.losses}`}
-            </span>
-          ) : null
-        }
         rightExtra={
-          <button
-            type="button"
-            className="ghost mini-rules-btn"
-            onClick={() => setRulesOpen(true)}
-          >
-            Reglas
-          </button>
+          <span className="ah-toolbar-actions">
+            <button
+              type="button"
+              className="ah-icon-btn"
+              onClick={() => setRulesOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
+            >
+              <span className="ah-icon-glyph" aria-hidden>
+                ?
+              </span>
+            </button>
+          </span>
         }
       />
 
@@ -531,59 +562,45 @@ export function AhorcadoApp({
             finished ? 'is-finished' : ''
           }`}
         >
-          {ah.phase === 'picking' && (
-            <VersusPickPhase
-              hand={ah.myHand ?? []}
-              myPickId={ah.myPickId}
-              opponentPicked={Boolean(ah.opponentPicked)}
-              onPick={pickCard}
-            />
-          )}
+          <div className="ah-main">
+            {ah.phase === 'picking' && (
+              <VersusPickPhase
+                hand={ah.myHand ?? []}
+                myPickId={ah.myPickId}
+                opponentPicked={Boolean(ah.opponentPicked)}
+                onPick={pickCard}
+              />
+            )}
 
-          {ah.phase === 'playing' && !versus && (
-            <>
-              <p className="ah-hint" aria-live="polite">
-                <span className="ah-hint-label">Pista</span>
-                <strong>{ah.hint}</strong>
-              </p>
-              <div className="ah-stage">
-                <div className="ah-gallows">
-                  <HangmanFigure wrong={ah.wrongCount} />
-                  <p className="ah-lives">
-                    Fallos {ah.wrongCount}/{ah.maxWrong}
-                  </p>
-                </div>
-                <div className="ah-word-block">
-                  <WordMask
-                    mask={ah.mask}
-                    revealedWord={ah.revealedWord}
-                    finished={false}
-                    label="Palabra"
-                  />
-                </div>
-              </div>
-              <div className="ah-keyboard" role="group" aria-label="Teclado">
-                {AH_ALPHABET.map((letter) => {
-                  const used = keyboardGuessed.includes(letter)
-                  const hitVisible = used && keyboardMask.includes(letter)
-                  return (
-                    <button
-                      key={letter}
-                      type="button"
-                      className={`ah-key ${used ? (hitVisible ? 'is-hit' : 'is-miss') : ''}`}
-                      disabled={!myTurn || used}
-                      onClick={() => guess(letter)}
-                    >
-                      {letter}
-                    </button>
-                  )
-                })}
-              </div>
-            </>
-          )}
+            {ah.phase === 'picking' && turnBanner}
 
-          {ah.phase === 'playing' && versus && ah.myBoard && (
-            <>
+            {ah.phase === 'playing' && !versus && (
+              <>
+                <p className="ah-hint" aria-live="polite">
+                  <span className="ah-hint-label">Pista</span>
+                  <strong>{ah.hint}</strong>
+                </p>
+                <div className="ah-stage">
+                  <div className="ah-gallows">
+                    <HangmanFigure wrong={ah.wrongCount} />
+                    <p className="ah-lives">
+                      Fallos {ah.wrongCount}/{ah.maxWrong}
+                    </p>
+                  </div>
+                  <div className="ah-word-block">
+                    <WordMask
+                      mask={ah.mask}
+                      revealedWord={ah.revealedWord}
+                      finished={false}
+                      label="Palabra"
+                    />
+                  </div>
+                </div>
+                {turnBanner}
+              </>
+            )}
+
+            {ah.phase === 'playing' && versus && ah.myBoard && (
               <div className="ah-versus-boards">
                 <section className="ah-board-panel is-mine">
                   <header className="ah-board-head">
@@ -606,6 +623,7 @@ export function AhorcadoApp({
                     />
                   </div>
                 </section>
+                {turnBanner}
                 <section className="ah-board-panel is-rival">
                   <header className="ah-board-head">
                     <span>{opp?.name ?? 'Rival'}</span>
@@ -636,26 +654,39 @@ export function AhorcadoApp({
                   )}
                 </section>
               </div>
-              <div className="ah-keyboard" role="group" aria-label="Teclado">
-                {AH_ALPHABET.map((letter) => {
-                  const used = keyboardGuessed.includes(letter)
-                  const hitVisible = used && keyboardMask.includes(letter)
-                  return (
-                    <button
-                      key={letter}
-                      type="button"
-                      className={`ah-key ${used ? (hitVisible ? 'is-hit' : 'is-miss') : ''}`}
-                      disabled={!myTurn || used}
-                      onClick={() => guess(letter)}
-                    >
-                      {letter}
-                    </button>
-                  )
-                })}
-              </div>
-            </>
-          )}
+            )}
+          </div>
 
+          <div className="ah-bottom">
+            <div className="ah-keyboard-slot">
+              {showKeyboard ? (
+                <div className="ah-keyboard" role="group" aria-label="Teclado">
+                  {AH_ALPHABET.map((letter) => {
+                    const used = keyboardGuessed.includes(letter)
+                    const hitVisible = used && keyboardMask.includes(letter)
+                    return (
+                      <button
+                        key={letter}
+                        type="button"
+                        className={`ah-key ${used ? (hitVisible ? 'is-hit' : 'is-miss') : ''}`}
+                        disabled={!myTurn || used}
+                        onClick={() => guess(letter)}
+                      >
+                        {letter}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="ah-keyboard is-placeholder" aria-hidden>
+                  &nbsp;
+                </div>
+              )}
+            </div>
+            <div className="ah-scoreline-slot">
+              <p className="ah-scoreline">{scoreLabel || '\u00a0'}</p>
+            </div>
+          </div>
         </div>
       )}
 

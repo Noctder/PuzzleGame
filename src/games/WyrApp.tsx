@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import { MiniLobby } from './MiniLobby'
+import { MiniReactDock, MiniReactFloat, useMiniReaction } from './MiniReact'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot, WyrHistoryEntry } from './minitypes'
@@ -78,6 +79,8 @@ export function WyrApp({
     () => initialPlayerName || localStorage.getItem('puzzle-name') || '',
   )
   const [reviewTab, setReviewTab] = useState<'matches' | 'diffs'>('diffs')
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const reaction = useMiniReaction(socket)
   const [leavingChoice, setLeavingChoice] = useState<WyrChoice | null>(null)
   const [duelEntered, setDuelEntered] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(null)
@@ -332,21 +335,8 @@ export function WyrApp({
   const revealPending = Boolean(wyr?.revealed && !opponentFaceUp)
   const revealDone = Boolean(wyr?.revealed && opponentFaceUp)
 
-  const status = waiting
-    ? 'Esperando pareja…'
-    : finished
-      ? 'Fin de la ronda'
-      : revealPending
-        ? 'Revelando…'
-        : revealDone
-          ? matched
-            ? streak > 1
-              ? `¡Coincidieron! · Racha ${streak}`
-              : '¡Coincidieron!'
-            : 'Opiniones distintas'
-          : myVote
-            ? 'Esperando a tu pareja…'
-            : 'Elige una opción'
+  // El estado de ronda no va en el header (misma idea que los otros minijuegos).
+  const status = ''
 
   const compatibility = answered > 0 ? Math.round((matches / answered) * 100) : 0
   const history = wyr?.history ?? []
@@ -397,19 +387,20 @@ export function WyrApp({
         players={room.players}
         waitingRejoin={Boolean(room.waitingRejoin)}
         onMenu={onBack}
-        className="wyr-toolbar"
         center={status}
-        leftExtra={
-          <span className="timer subtle">
-            {finished
-              ? `${matches}/${answered} · ${compatibility}%`
-              : revealPending
-                ? `${(wyr?.questionIndex ?? 0) + 1}/${wyr?.total ?? 0}`
-                : answered > 0
-                  ? `${(wyr?.questionIndex ?? 0) + 1}/${wyr?.total ?? 0} · ${matches}/${answered}${
-                      streak > 0 ? ` · racha ${streak}` : ''
-                    }`
-                  : `${(wyr?.questionIndex ?? 0) + 1}/${wyr?.total ?? 0}`}
+        rightExtra={
+          <span className="wyr-toolbar-actions">
+            <button
+              type="button"
+              className="wyr-icon-btn"
+              onClick={() => setRulesOpen(true)}
+              title="Reglas"
+              aria-label="Reglas del juego"
+            >
+              <span className="wyr-icon-glyph" aria-hidden>
+                ?
+              </span>
+            </button>
           </span>
         }
       />
@@ -511,6 +502,9 @@ export function WyrApp({
           className={`wyr-wrap wyr-card-wrap ${dragScrolling ? 'drag-scrolling' : ''}`}
           {...dragScrollProps}
         >
+          <div className="wyr-react-stage" aria-hidden={!reaction}>
+            <MiniReactFloat reaction={reaction} />
+          </div>
           <p className="wyr-question-eyebrow">
             Pregunta {(wyr.questionIndex ?? 0) + 1} / {wyr.total}
           </p>
@@ -640,6 +634,45 @@ export function WyrApp({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {wyr && <MiniReactDock socket={socket} />}
+
+      {rulesOpen && (
+        <div
+          className="wyr-rules-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reglas del juego"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRulesOpen(false)
+          }}
+        >
+          <div className="wyr-rules-card">
+            <p className="wyr-rules-eyebrow">¿Qué prefieres?</p>
+            <h2>Cómo jugar</h2>
+            <ol className="wyr-help-list">
+              <li>
+                En cada ronda aparecen <strong>dos opciones</strong>. Elige la que más te
+                convenza.
+              </li>
+              <li>
+                Cuando ambos han elegido, se <strong>revelan</strong> las cartas a la vez.
+              </li>
+              <li>
+                Si coinciden, suman una coincidencia (y racha). Si no, quedan como opiniones
+                distintas.
+              </li>
+              <li>
+                Al terminar todas las preguntas verán el <strong>resumen</strong> de
+                compatibilidad.
+              </li>
+            </ol>
+            <button type="button" className="primary" onClick={() => setRulesOpen(false)}>
+              Entendido
+            </button>
+          </div>
         </div>
       )}
     </div>

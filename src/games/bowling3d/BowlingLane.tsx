@@ -15,13 +15,24 @@ import {
 import { bowlingAssetUrl, loadAmmo } from './loadAmmo'
 import { buildSimLaneVisuals, loadSimProtos } from './simAssets'
 
-function playSfx(file: string, volume = 0.45) {
+function playSfx(file: string, volume = 0.45): HTMLAudioElement | null {
   try {
     const a = new Audio(bowlingAssetUrl(`sim/audio/${file}`))
     a.volume = volume
     void a.play().catch(() => {})
+    return a
   } catch {
-    /* ignore autoplay blocks */
+    return null
+  }
+}
+
+function stopAudio(a: HTMLAudioElement | null) {
+  if (!a) return
+  try {
+    a.pause()
+    a.currentTime = 0
+  } catch {
+    /* ignore */
   }
 }
 
@@ -60,12 +71,13 @@ export type BowlLaneResult = {
 export type BowlRemoteThrow = {
   playerId: string
   pinsBefore: boolean[]
-  standingAfter: boolean[]
   releasePosition: number
   releaseVelocity: number
   releaseAngle: number
-  knocked: number
-  gutter: boolean
+  /** Presentes solo cuando llega el resultado final (bowlThrow). */
+  standingAfter?: boolean[]
+  knocked?: number
+  gutter?: boolean
 }
 
 type Props = {
@@ -76,6 +88,13 @@ type Props = {
   remoteThrow: BowlRemoteThrow | null
   localPlayerId: string
   onLocalResult: (result: BowlLaneResult) => void
+  /** Al soltar la bola (antes de terminar la física), para sync en vivo. */
+  onLocalRelease?: (info: {
+    pinsBefore: boolean[]
+    releasePosition: number
+    releaseVelocity: number
+    releaseAngle: number
+  }) => void
   onBusyChange?: (busy: boolean) => void
 }
 
@@ -108,12 +127,14 @@ export function BowlingLane({
   remoteThrow,
   localPlayerId,
   onLocalResult,
+  onLocalRelease,
   onBusyChange,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null)
   const enabledRef = useRef(enabled)
   const pinsRef = useRef(pins)
   const onResultRef = useRef(onLocalResult)
+  const onReleaseRef = useRef(onLocalRelease)
   const onBusyRef = useRef(onBusyChange)
   const remoteSigRef = useRef('')
   const localThrowingRef = useRef(false)
@@ -124,6 +145,7 @@ export function BowlingLane({
   enabledRef.current = enabled
   pinsRef.current = pins
   onResultRef.current = onLocalResult
+  onReleaseRef.current = onLocalRelease
   onBusyRef.current = onBusyChange
 
   const apiRef = useRef<{
@@ -225,11 +247,24 @@ export function BowlingLane({
       onBusyRef.current?.(busy)
     }
 
+    let rollAudio: HTMLAudioElement | null = null
+    let impactPlayed = false
+
+    const stopRollAndHit = () => {
+      if (impactPlayed) return
+      impactPlayed = true
+      stopAudio(rollAudio)
+      rollAudio = null
+      playSfx('hit.mp3', 0.55)
+    }
+
     const finishThrow = () => {
       if (!physics || reported || !lastRelease) return
       reported = true
       localThrowingRef.current = false
       physics.simulationActive = false
+      stopAudio(rollAudio)
+      rollAudio = null
       const beforeMask = pinsToMask(lastRelease.pinsBefore)
       const bodiesBefore = physics.pinBodies?.filter(Boolean).length ?? 0
       // Si no había cuerpos físicos, no inventar un strike: conservar pinos del server
@@ -244,7 +279,9 @@ export function BowlingLane({
       const gutter = knocked === 0 && Math.abs(lastRelease.position) > BALL_POSITION_MAX * 0.82
       // Dejar en pista los que siguen en pie (2.º tiro del cuadro)
       physics.resetPhysics(false, standingMask)
-      if (knocked > 0) playSfx('hit.mp3', 0.55)
+      // Si nunca hubo impacto detectado pero sí tumbó pinos, suena el golpe al cerrar.
+      if (knocked > 0 && !impactPlayed) playSfx('hit.mp3', 0.55)
+      impactPlayed = false
       skipPinSyncRef.current = false
       setBusy(false)
       onResultRef.current({
@@ -339,7 +376,15 @@ export function BowlingLane({
         localThrowingRef.current = true
         skipPinSyncRef.current = true
         setBusy(true)
-        playSfx('roll.mp3', 0.4)
+        impactPlayed = false
+        stopAudio(rollAudio)
+        rollAudio = playSfx('roll.mp3', 0.4)
+        onReleaseRef.current?.({
+          pinsBefore,
+          releasePosition: lastRelease.position,
+          releaseVelocity: clampedV,
+          releaseAngle: clampedA,
+        })
         physics.releaseBall(clampedV, clampedA)
       }
       pickingBall = false
@@ -455,13 +500,19 @@ export function BowlingLane({
               pinsBefore: t.pinsBefore,
             }
             reported = true
+            impactPlayed = false
             setBusy(true)
+            stopAudio(rollAudio)
+            rollAudio = playSfx('roll.mp3', 0.4)
             physics.releaseBall(t.releaseVelocity, t.releaseAngle)
           },
           /** Tras animación remota: pinos del estado actual del server (no standingAfter). */
           settleRemote: () => {
             if (!physics) return
             physics.simulationActive = false
+            stopAudio(rollAudio)
+            rollAudio = null
+            impactPlayed = false
             physics.resetPhysics(false, pinsToMask(pinsRef.current))
             skipPinSyncRef.current = false
             setBusy(false)
@@ -479,6 +530,14 @@ export function BowlingLane({
           raf = requestAnimationFrame(tick)
           const dt = clock.getDelta()
           physics.updatePhysics(dt)
+
+          if (
+            physics.simulationActive &&
+            !impactPlayed &&
+            (physics.hasBallPinContact() || physics.pinsAreDisturbed())
+          ) {
+            stopRollAndHit()
+          }
 
           if (physics.simulationActive && physics.simulationTime > FRAME_ROLL_TIME) {
             if (!reported && lastRelease && localThrowingRef.current) {
@@ -519,6 +578,8 @@ export function BowlingLane({
 
     return () => {
       disposed = true
+      stopAudio(rollAudio)
+      rollAudio = null
       cancelAnimationFrame(raf)
       apiRef.current = null
       resizeObserver?.disconnect()
@@ -554,7 +615,8 @@ export function BowlingLane({
     if (!remoteThrow) return
     if (remoteThrow.playerId === localPlayerId) return
     if (status !== 'ready') return
-    const sig = `${remoteThrow.playerId}|${remoteThrow.releasePosition}|${remoteThrow.releaseVelocity}|${remoteThrow.releaseAngle}|${remoteThrow.knocked}`
+    // Solo parámetros de lanzamiento: el resultado (knocked) no debe reiniciar el replay.
+    const sig = `${remoteThrow.playerId}|${remoteThrow.releasePosition}|${remoteThrow.releaseVelocity}|${remoteThrow.releaseAngle}`
     if (sig === remoteSigRef.current) return
     remoteSigRef.current = sig
     apiRef.current?.replay(remoteThrow)

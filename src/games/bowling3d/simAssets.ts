@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BALL_RADIUS, PIN_CG, PIN_HEIGHT } from './bowlPhysics'
+import { BALL_LINE, BALL_RADIUS, PIN_CG, PIN_HEIGHT, TRACK_START_Z } from './bowlPhysics'
 import { bowlingAssetUrl } from './loadAmmo'
 
 export type SimProtos = {
@@ -190,7 +190,6 @@ export async function loadSimProtos(): Promise<SimProtos> {
 
 /**
  * Pista visual continua (planos, no cajas) alineada con la física Ammo.
- * TRACK_START_Z≈4.35, pinos cerca de z=0, bola ~z=4.2
  */
 export function buildSimLaneVisuals(textures: SimProtos['textures']): THREE.Group {
   const group = new THREE.Group()
@@ -198,7 +197,7 @@ export function buildSimLaneVisuals(textures: SimProtos['textures']): THREE.Grou
   const laneW = 1.06
   const gutterW = 0.2
   const z0 = -1.7
-  const z1 = 4.05
+  const z1 = TRACK_START_Z + 0.15
   const len = z1 - z0
   const midZ = (z0 + z1) / 2
 
@@ -240,24 +239,24 @@ export function buildSimLaneVisuals(textures: SimProtos['textures']): THREE.Grou
     new THREE.MeshStandardMaterial({ map: approachMap, roughness: 0.5 }),
   )
   approach.rotation.x = -Math.PI / 2
-  approach.position.set(0, y - 0.01, 4.65)
+  approach.position.set(0, y - 0.01, TRACK_START_Z + 0.75)
   group.add(approach)
 
-  // ——— Línea de falta (cerca de BALL_LINE ≈ 3.7) ———
+  // ——— Línea de falta (BALL_LINE) ———
   const foul = new THREE.Mesh(
     new THREE.PlaneGeometry(laneW, 0.028),
     new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
   )
   foul.rotation.x = -Math.PI / 2
-  foul.position.set(0, y + 0.002, 3.72)
+  foul.position.set(0, y + 0.002, BALL_LINE + 0.02)
   group.add(foul)
 
   // ——— Flechas de profundidad ———
   const arrowMat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.5 })
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 3), arrowMat)
     arrow.rotation.x = -Math.PI / 2
-    arrow.position.set(0, y + 0.003, 3.15 - i * 0.4)
+    arrow.position.set(0, y + 0.003, BALL_LINE - 0.55 - i * 0.45)
     group.add(arrow)
   }
 

@@ -34,6 +34,7 @@ export function BowlingApp({
     () => initialPlayerName || localStorage.getItem('puzzle-name') || '',
   )
   const [rulesOpen, setRulesOpen] = useState(false)
+  const [scoreOpen, setScoreOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
   const lastThrowSig = useRef('')
@@ -196,8 +197,8 @@ export function BowlingApp({
         localPlayerId={myId}
         players={room.players}
         center={status}
-        leftExtra={
-          <button type="button" className="mini-rules-btn" onClick={() => setRulesOpen(true)}>
+        rightExtra={
+          <button type="button" className="ghost mini-rules-btn" onClick={() => setRulesOpen(true)}>
             Reglas
           </button>
         }
@@ -206,45 +207,6 @@ export function BowlingApp({
       />
 
       <div className="bowl-wrap">
-        <div className="bowl-hud">
-          {opponent && (
-            <PlayerHud
-              name={opponent.name}
-              total={oppScore}
-              sheet={bowl.sheets[opponent.id] ?? []}
-              color={opponent.color}
-              active={bowl.turnPlayerId === opponent.id && bowl.phase === 'playing'}
-              frameIndex={bowl.frameIndex}
-            />
-          )}
-          <PlayerHud
-            name={`${me.name} (tú)`}
-            total={myScore}
-            sheet={bowl.sheets[myId] ?? []}
-            color={me.color}
-            active={bowl.turnPlayerId === myId && bowl.phase === 'playing'}
-            frameIndex={bowl.frameIndex}
-          />
-        </div>
-
-        <div className="bowl-status-bar" aria-live="polite">
-          {flash ? (
-            <div className={`bowl-status-msg ${flash.includes('canaleta') ? 'is-gutter' : 'is-flash'}`}>
-              {flash}
-            </div>
-          ) : !busy && !myTurn && bowl.phase === 'playing' ? (
-            <div className="bowl-status-msg is-wait">Esperando al rival…</div>
-          ) : busy ? (
-            <div className="bowl-status-msg is-busy">La bola rueda por la pista…</div>
-          ) : myTurn ? (
-            <div className="bowl-status-msg is-turn">
-              Toca la bola, muévela y desliza hacia los pinos
-            </div>
-          ) : (
-            <div className="bowl-status-msg is-idle">{'\u00a0'}</div>
-          )}
-        </div>
-
         <div className={`bowl-stage bowl-stage-3d ${myTurn ? 'is-active' : ''} ${busy ? 'is-rolling' : ''}`}>
           <BowlingLane
             enabled={myTurn}
@@ -256,11 +218,91 @@ export function BowlingApp({
             onBusyChange={setBusy}
           />
 
-          <span className="bowl-frame-badge">
-            CUADRO {mySnap.cuadroActual}/{bowl.frameCount} · TIRO {mySnap.tiroActual}
-          </span>
+          <div className="bowl-hud bowl-hud-overlay" aria-live="polite">
+            {opponent && (
+              <PlayerHud
+                name={opponent.name}
+                sheet={bowl.sheets[opponent.id] ?? []}
+                color={opponent.color}
+                active={bowl.turnPlayerId === opponent.id && bowl.phase === 'playing'}
+                frameIndex={bowl.frameIndex}
+              />
+            )}
+            <button
+              type="button"
+              className="bowl-fullscore-btn"
+              onClick={() => setScoreOpen(true)}
+            >
+              Ver puntuación completa
+            </button>
+            <PlayerHud
+              name={`${me.name} (tú)`}
+              sheet={bowl.sheets[myId] ?? []}
+              color={me.color}
+              active={bowl.turnPlayerId === myId && bowl.phase === 'playing'}
+              frameIndex={bowl.frameIndex}
+            />
+          </div>
+
+          <div className="bowl-lane-banner" aria-live="polite">
+            {flash ? (
+              <p className={`bowl-lane-banner-text ${flash.includes('canaleta') ? 'is-gutter' : 'is-flash'}`}>
+                {flash}
+              </p>
+            ) : !busy && !myTurn && bowl.phase === 'playing' ? (
+              <p className="bowl-lane-banner-text is-wait">Esperando al rival…</p>
+            ) : busy ? (
+              <p className="bowl-lane-banner-text is-busy">La bola rueda por la pista…</p>
+            ) : myTurn ? (
+              <p className="bowl-lane-banner-text is-turn">
+                Toca la bola, muévela y desliza hacia los pinos
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
+
+      {scoreOpen && (
+        <div
+          className="bowl-score-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Puntuaciones"
+          onClick={() => setScoreOpen(false)}
+        >
+          <div className="bowl-score-sheet" onClick={(e) => e.stopPropagation()}>
+            <header className="bowl-score-sheet-top">
+              <h2>PUNTUACIONES</h2>
+              <p>
+                CUADRO {mySnap.cuadroActual}/{bowl.frameCount}
+              </p>
+            </header>
+            <FullScoreCard
+              name={me.name}
+              sheet={bowl.sheets[myId] ?? []}
+              color={me.color}
+              frameIndex={bowl.frameIndex}
+              phase={bowl.phase === 'finished' ? 'finished' : 'playing'}
+            />
+            {opponent && (
+              <FullScoreCard
+                name={opponent.name}
+                sheet={bowl.sheets[opponent.id] ?? []}
+                color={opponent.color}
+                frameIndex={bowl.frameIndex}
+                phase={bowl.phase === 'finished' ? 'finished' : 'playing'}
+              />
+            )}
+            <button
+              type="button"
+              className="bowl-score-accept"
+              onClick={() => setScoreOpen(false)}
+            >
+              ACEPTAR
+            </button>
+          </div>
+        </div>
+      )}
 
       {rulesOpen && (
         <div
@@ -318,24 +360,56 @@ export function BowlingApp({
   )
 }
 
+function FrameBox({
+  index,
+  marks,
+  cum,
+  tenth,
+  large = false,
+}: {
+  index: number
+  marks: [string, string, string?]
+  cum: number | null | undefined
+  tenth: boolean
+  large?: boolean
+}) {
+  return (
+    <div
+      className={`bowl-mini-frame${tenth ? ' is-tenth' : ''}${large ? ' is-large' : ''}`}
+    >
+      <em>{index + 1}</em>
+      <div className="bowl-mini-cells">
+        <b>{marks[0] || ''}</b>
+        <b>{marks[1] || ''}</b>
+        {tenth ? <b>{marks[2] || ''}</b> : null}
+      </div>
+      <span className="bowl-mini-cum">{cum != null ? cum : ''}</span>
+    </div>
+  )
+}
+
 function PlayerHud({
   name,
-  total,
   sheet,
   color,
   active,
   frameIndex,
 }: {
   name: string
-  total: number
   sheet: { throws: number[] }[]
   color: string
   active: boolean
   frameIndex: number
 }) {
-  // Al final solo 9 y 10; antes, cuadro actual + siguiente
-  const showFrom = frameIndex >= BOWL_FRAMES - 2 ? BOWL_FRAMES - 2 : Math.max(0, frameIndex)
-  const frames = [showFrom, showFrom + 1].filter((i) => i < BOWL_FRAMES)
+  // 3 cuadros: el más viejo no se oculta hasta llegar al cuadro actual+2
+  // (ej. el 1 se queda hasta que toca jugar el 4)
+  const showFrom = Math.max(0, Math.min(frameIndex - 2, BOWL_FRAMES - 3))
+  const frames = [showFrom, showFrom + 1, showFrom + 2].filter((i) => i < BOWL_FRAMES)
+  const snap = getBowlScoreSnapshot(sheet, {
+    frameIndex,
+    ballIndex: 0,
+    phase: 'playing',
+  })
 
   return (
     <div className={`bowl-player-hud ${active ? 'is-active' : ''}`}>
@@ -344,27 +418,68 @@ function PlayerHud({
           {name.slice(0, 1).toUpperCase()}
         </span>
         <strong className="bowl-player-name">{name}</strong>
-        <div className="bowl-total" style={{ ['--bowl-accent' as string]: color }}>
-          <span className="bowl-total-label">PTS</span>
-          <span className="bowl-total-value">{total}</span>
-        </div>
       </div>
       <div className="bowl-mini-frames">
         {frames.map((i) => {
           const tenth = i === BOWL_FRAMES - 1
-          const marks = frameMarks(sheet[i] ?? { throws: [] }, tenth)
           return (
-            <div key={i} className={`bowl-mini-frame${tenth ? ' is-tenth' : ''}`}>
-              <em>{i + 1}</em>
-              <div className="bowl-mini-cells">
-                <b>{marks[0] || ''}</b>
-                <b>{marks[1] || ''}</b>
-                {tenth ? <b>{marks[2] || ''}</b> : null}
-              </div>
-            </div>
+            <FrameBox
+              key={i}
+              index={i}
+              tenth={tenth}
+              marks={frameMarks(sheet[i] ?? { throws: [] }, tenth)}
+              cum={snap.scorePorCuadro[i]}
+            />
           )
         })}
       </div>
     </div>
+  )
+}
+
+function FullScoreCard({
+  name,
+  sheet,
+  color,
+  frameIndex,
+  phase,
+}: {
+  name: string
+  sheet: { throws: number[] }[]
+  color: string
+  frameIndex: number
+  phase: 'playing' | 'finished'
+}) {
+  const snap = getBowlScoreSnapshot(sheet, {
+    frameIndex,
+    ballIndex: 0,
+    phase,
+  })
+
+  return (
+    <section className="bowl-full-card">
+      <div className="bowl-full-card-head">
+        <span className="bowl-avatar" style={{ borderColor: color }}>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <strong>{name}</strong>
+        <span className="bowl-full-total">{snap.scoreTotal}</span>
+      </div>
+      <div className="bowl-full-frames">
+        {Array.from({ length: BOWL_FRAMES }, (_, i) => {
+          const tenth = i === BOWL_FRAMES - 1
+          return (
+            <FrameBox
+              key={i}
+              index={i}
+              tenth={tenth}
+              large
+              marks={frameMarks(sheet[i] ?? { throws: [] }, tenth)}
+              cum={snap.scorePorCuadro[i]}
+            />
+          )
+        })}
+      </div>
+    </section>
   )
 }

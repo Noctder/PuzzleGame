@@ -25,16 +25,25 @@ function playSfx(file: string, volume = 0.45) {
   }
 }
 
-const FRAME_ROLL_TIME = 3.4
+/** Un poco más de tiempo para que los pinos dejen de tambalear antes de contar. */
+const FRAME_ROLL_TIME = 4.4
 const GRAB_THRESHOLD_IN = 0.05
 const GRAB_THRESHOLD_SQ = GRAB_THRESHOLD_IN * GRAB_THRESHOLD_IN
 const GRAB_ROLL_POS_RATIO = Math.tan(BALL_ANGLE_MAX)
-/** Perspectiva tipo BowlingSim: detrás de la bola, mirando a los pinos. */
-const CAMERA_FOV = 45
+/** Multiplica el ángulo del gesto: deslices imperfectos se notan más. */
+const AIM_ANGLE_GAIN = 1.7
+/** Deriva aleatoria al soltar (~±2.6°). */
+const AIM_DRIFT_MAX = 0.045
+/** Desde esta |posición| la orilla empuja hacia la canaleta. */
+const EDGE_GUTTER_START = 0.2
+/** Sesgo máximo hacia afuera cerca del borde (radianes). */
+const EDGE_GUTTER_BIAS = 0.14
+/** Perspectiva detrás de la bola, pista más larga. */
+const CAMERA_FOV = 44
 const CAMERA_NEAR = 0.05
-const CAMERA_FAR = 40
-const CAMERA_POS = { x: 0, y: 1.12, z: 5.35 }
-const CAMERA_LOOK_AT = { x: 0, y: 0.25, z: 0.05 }
+const CAMERA_FAR = 45
+const CAMERA_POS = { x: 0, y: 1.22, z: 6.55 }
+const CAMERA_LOOK_AT = { x: 0, y: 0.22, z: 0.15 }
 
 export type BowlLaneResult = {
   knocked: number
@@ -164,8 +173,8 @@ export function BowlingLane({
 
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0x111827)
-    // Fog suave: no debe comerse los pinos (~6–7 m de la cámara)
-    scene.fog = new THREE.Fog(0x111827, 12, 28)
+    // Fog suave: pinos siguen legibles con la pista más larga
+    scene.fog = new THREE.Fog(0x111827, 14, 34)
 
     const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, CAMERA_NEAR, CAMERA_FAR)
     camera.position.set(CAMERA_POS.x, CAMERA_POS.y, CAMERA_POS.z)
@@ -178,8 +187,8 @@ export function BowlingLane({
     const fill = new THREE.DirectionalLight(0x93c5fd, 0.35)
     fill.position.set(1.2, 1.5, 1.0)
     scene.add(fill)
-    const pinLight = new THREE.SpotLight(0xffffff, 1.6, 14, Math.PI / 4.5, 0.35)
-    pinLight.position.set(0, 2.6, 2.4)
+    const pinLight = new THREE.SpotLight(0xffffff, 1.7, 16, Math.PI / 4.5, 0.35)
+    pinLight.position.set(0, 2.7, 2.8)
     pinLight.target.position.set(0, 0.2, 0)
     scene.add(pinLight)
     scene.add(pinLight.target)
@@ -232,7 +241,7 @@ export function BowlingLane({
       const aim = lastRelease.position / BALL_POSITION_MAX
       const power =
         (lastRelease.velocity - BALL_VELOCITY_MIN) / (BALL_VELOCITY_MAX - BALL_VELOCITY_MIN)
-      const gutter = knocked === 0 && Math.abs(lastRelease.position) > 0.48
+      const gutter = knocked === 0 && Math.abs(lastRelease.position) > BALL_POSITION_MAX * 0.82
       // Dejar en pista los que siguen en pie (2.º tiro del cuadro)
       physics.resetPhysics(false, standingMask)
       if (knocked > 0) playSfx('hit.mp3', 0.55)
@@ -300,9 +309,19 @@ export function BowlingLane({
           time > pickTime
             ? releaseVector.length() / (1e-3 * (time - pickTime))
             : BALL_VELOCITY_MAX
-        const angle = Math.atan2(-releaseVector.x, -releaseVector.z)
+        const rawAngle = Math.atan2(-releaseVector.x, -releaseVector.z)
+        // Menos perdón: el gesto lateral pesa más + drift + orilla castiga
+        let throwAngle = rawAngle * AIM_ANGLE_GAIN
+        const edge = Math.abs(physics.releasePosition)
+        if (edge > EDGE_GUTTER_START) {
+          const span = Math.max(1e-3, BALL_POSITION_MAX - EDGE_GUTTER_START)
+          const t = Math.min(1, (edge - EDGE_GUTTER_START) / span)
+          const outward = Math.sign(physics.releasePosition || 1)
+          throwAngle += outward * EDGE_GUTTER_BIAS * t * t
+        }
+        throwAngle += (Math.random() * 2 - 1) * AIM_DRIFT_MAX
         const clampedV = Math.max(BALL_VELOCITY_MIN, Math.min(BALL_VELOCITY_MAX, velocity))
-        const clampedA = Math.max(-BALL_ANGLE_MAX, Math.min(BALL_ANGLE_MAX, angle))
+        const clampedA = Math.max(-BALL_ANGLE_MAX, Math.min(BALL_ANGLE_MAX, throwAngle))
         const pinsBefore = [...pinsRef.current]
         // Garantizar pinos físicos antes de lanzar (si un sync previo los borró)
         const standingBodies = physics.pinBodies?.filter(Boolean).length ?? 0

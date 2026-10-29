@@ -27,37 +27,60 @@
 .bowl-wrap {
   flex: 1;
   min-height: 0;
-  width: min(520px, 100%);
+  width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.3rem 0.5rem 0.55rem;
+  padding: 0;
 }
 
 .bowl-hud {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.45rem;
-  align-items: stretch;
-  z-index: 3;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.25rem;
+  align-items: start;
+}
+
+/* Marcadores flotantes arriba, sobre la pista */
+.bowl-hud-overlay {
+  position: absolute;
+  top: 0.35rem;
+  left: 0.35rem;
+  right: 0.35rem;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.bowl-hud-overlay .bowl-fullscore-btn {
+  pointer-events: auto;
+  justify-self: center;
+  align-self: center;
 }
 
 .bowl-player-hud {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  background: linear-gradient(165deg, rgba(22, 28, 42, 0.92), rgba(8, 10, 18, 0.88));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  padding: 0.4rem 0.45rem 0.45rem;
-  backdrop-filter: blur(8px);
+  gap: 0.18rem;
+  width: fit-content;
+  max-width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
   min-width: 0;
 }
 
-.bowl-player-hud.is-active {
-  border-color: rgba(56, 189, 248, 0.6);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2), 0 8px 22px rgba(2, 8, 24, 0.35);
+.bowl-hud-overlay > .bowl-player-hud:last-child {
+  justify-self: end;
+}
+
+.bowl-hud-overlay > .bowl-player-hud:first-child {
+  justify-self: start;
+}
+
+.bowl-player-hud.is-active .bowl-player-name {
+  color: #7dd3fc;
 }
 
 .bowl-player-head {
@@ -68,14 +91,14 @@
 }
 
 .bowl-avatar {
-  width: 1.7rem;
-  height: 1.7rem;
+  width: 1.35rem;
+  height: 1.35rem;
   border-radius: 50%;
-  border: 2px solid #38bdf8;
+  border: 1.5px solid #38bdf8;
   display: grid;
   place-items: center;
   font-weight: 800;
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   background: linear-gradient(160deg, #334155, #1e293b);
   flex: 0 0 auto;
 }
@@ -83,84 +106,88 @@
 .bowl-player-name {
   flex: 1;
   min-width: 0;
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   font-weight: 750;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.bowl-total {
-  --bowl-accent: #38bdf8;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  min-width: 2.6rem;
-  padding: 0.18rem 0.45rem 0.2rem;
-  border-radius: 10px;
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--bowl-accent) 55%, #0f172a), color-mix(in srgb, var(--bowl-accent) 22%, #020617));
-  border: 1px solid color-mix(in srgb, var(--bowl-accent) 70%, #fff);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 0 0 1px rgba(0, 0, 0, 0.25),
-    0 4px 12px color-mix(in srgb, var(--bowl-accent) 35%, transparent);
-  line-height: 1;
-}
-
-.bowl-total-label {
-  font-size: 0.48rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.72);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
-}
-
-.bowl-total-value {
-  font-size: 0.95rem;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-  letter-spacing: -0.02em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
 .bowl-mini-frames {
   display: flex;
-  gap: 0.3rem;
-  width: 100%;
+  gap: 0.18rem;
+  width: fit-content;
+  align-items: stretch;
 }
 
+/* Cuadro estilo boliche clásico: mismo tamaño; el 10 un poco más ancho */
 .bowl-mini-frame {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #1c1917;
+  border-radius: 3px;
   overflow: hidden;
-  background: rgba(15, 23, 42, 0.82);
-  min-width: 0;
-  flex: 1;
+  background: #fffbeb;
+  color: #1c1917;
+  flex: 0 0 2.35rem;
+  width: 2.35rem;
 }
 
 .bowl-mini-frame.is-tenth {
-  flex: 1.35;
+  flex: 0 0 3rem;
+  width: 3rem;
+}
+
+.bowl-mini-frame.is-large {
+  flex: 0 0 2.55rem;
+  width: 2.55rem;
+}
+
+.bowl-mini-frame.is-large.is-tenth {
+  flex: 0 0 3.35rem;
+  width: 3.35rem;
+}
+
+.bowl-mini-frame.is-large em {
+  font-size: 0.5rem;
+  padding: 0.08rem 0.04rem;
+}
+
+.bowl-mini-frame.is-large .bowl-mini-cells,
+.bowl-mini-frame.is-large .bowl-mini-cells b {
+  min-height: 0.92rem;
+}
+
+.bowl-mini-frame.is-large .bowl-mini-cells b {
+  font-size: 0.62rem;
+}
+
+.bowl-mini-frame.is-large .bowl-mini-cum {
+  min-height: 1rem;
+  font-size: 0.68rem;
 }
 
 .bowl-mini-frame em {
   display: block;
   text-align: center;
   font-style: normal;
-  font-size: 0.52rem;
-  opacity: 0.65;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  line-height: 1.2;
-  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.45rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  padding: 0.05rem 0.04rem;
+  color: #422006;
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  border-bottom: 1px solid #1c1917;
 }
 
 .bowl-mini-cells {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  min-height: 1.1rem;
+  background: #fffef7;
+  border-bottom: 1px solid #1c1917;
+  min-height: 0.78rem;
 }
 
 .bowl-mini-frame.is-tenth .bowl-mini-cells {
@@ -168,35 +195,47 @@
 }
 
 .bowl-mini-cells b {
-  font-weight: 700;
-  font-size: 0.68rem;
+  font-weight: 800;
+  font-size: 0.55rem;
   text-align: center;
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
-  padding: 0.16rem 0.08rem;
-  min-height: 1.1rem;
+  border-right: 1px solid #a8a29e;
+  padding: 0.06rem 0.02rem;
+  min-height: 0.78rem;
   line-height: 1;
   box-sizing: border-box;
+  color: #1c1917;
+  font-variant-numeric: tabular-nums;
 }
 
 .bowl-mini-cells b:last-child {
   border-right: 0;
 }
 
+.bowl-mini-cum {
+  display: grid;
+  place-items: center;
+  min-height: 0.85rem;
+  padding: 0.04rem 0.04rem;
+  font-size: 0.58rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #1c1917;
+  background: #fef3c7;
+  letter-spacing: -0.02em;
+}
+
 /* Escena: pin deck lejos → pista → approach cerca */
 .bowl-stage {
   position: relative;
-  flex: 1;
-  min-height: min(64vh, 640px);
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 0;
   overflow: hidden;
   touch-action: none;
   user-select: none;
   background: #0a0e18;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 16px 36px rgba(0, 0, 0, 0.45);
 }
 
 .bowl-stage.is-active {
@@ -601,74 +640,210 @@
   background: linear-gradient(180deg, #fde68a, #38bdf8 55%, #0284c7);
 }
 
-/* Mensajes encima de la pista (no en el centro del canvas) */
-.bowl-status-bar {
-  flex: 0 0 auto;
-  min-height: 2rem;
+/* Banner semitransparente sobre la pista (estilo sala / versus) */
+.bowl-lane-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 42%;
+  z-index: 6;
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 0.15rem 0.25rem 0.35rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+  padding: 0 0.75rem;
 }
 
-.bowl-status-msg {
-  max-width: 100%;
-  padding: 0.4rem 0.9rem;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.35);
+.bowl-lane-banner-text {
+  margin: 0;
+  max-width: 92%;
+  padding: 0.55rem 1.15rem;
+  border-radius: 10px;
+  background: rgba(15, 10, 8, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(4px);
   color: #f8fafc;
   font-weight: 750;
-  font-size: 0.84rem;
+  font-size: 0.92rem;
   text-align: center;
   line-height: 1.25;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
-.bowl-status-msg.is-wait {
-  border-color: rgba(56, 189, 248, 0.45);
-  color: #e0f2fe;
+.bowl-lane-banner-text.is-gutter {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.4);
 }
 
-.bowl-status-msg.is-flash {
-  border-color: rgba(74, 222, 128, 0.5);
+.bowl-lane-banner-text.is-flash {
   color: #dcfce7;
 }
 
-.bowl-status-msg.is-gutter {
-  border-color: rgba(248, 113, 113, 0.55);
-  color: #fecaca;
-}
-
-.bowl-status-msg.is-busy {
-  border-color: rgba(251, 191, 36, 0.45);
+.bowl-lane-banner-text.is-busy {
   color: #fef3c7;
 }
 
-.bowl-status-msg.is-turn {
-  border-color: rgba(167, 139, 250, 0.45);
-  color: #ede9fe;
+.bowl-lane-banner-text.is-turn {
+  color: #e0f2fe;
 }
 
-.bowl-status-msg.is-idle {
-  background: transparent;
-  border-color: transparent;
+.bowl-fullscore-btn {
+  position: static;
+  max-width: 6.8rem;
+  padding: 0.32rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 10, 8, 0.62);
+  color: #f8fafc;
+  font-size: 0.62rem;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-align: center;
+  backdrop-filter: blur(5px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
 }
 
-.bowl-frame-badge {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 8;
-  padding: 0.35rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
+.bowl-fullscore-btn:active {
+  transform: scale(0.98);
+}
+
+.bowl-score-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.72);
+  display: grid;
+  place-items: center;
+  padding: 0.65rem;
+}
+
+.bowl-score-sheet {
+  width: min(440px, 100%);
+  max-height: min(82vh, 680px);
+  overflow: auto;
+  border-radius: 6px;
+  border: 0;
+  background: rgba(10, 10, 12, 0.88);
+  color: #f8fafc;
+  padding: 0.85rem 0.7rem 0.9rem;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.bowl-score-sheet-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  text-align: center;
+}
+
+.bowl-score-sheet-top h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 4.5vw, 1.45rem);
   font-weight: 900;
-  letter-spacing: 0.05em;
-  color: #0f172a;
-  background: linear-gradient(180deg, #fef08a, #facc15 55%, #eab308);
-  border: 1px solid rgba(253, 224, 71, 0.9);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.bowl-score-sheet-top p {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+  opacity: 0.95;
+}
+
+.bowl-full-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.bowl-full-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.bowl-full-card-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bowl-full-total {
+  display: none;
+}
+
+.bowl-full-frames {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+}
+
+.bowl-full-frames .bowl-mini-frame,
+.bowl-full-frames .bowl-mini-frame.is-large,
+.bowl-full-frames .bowl-mini-frame.is-tenth,
+.bowl-full-frames .bowl-mini-frame.is-large.is-tenth {
+  flex: none;
+  width: auto;
+  min-width: 0;
+}
+
+.bowl-full-frames .bowl-mini-frame em {
+  font-size: 0.42rem;
+  padding: 0.04rem 0;
+}
+
+.bowl-full-frames .bowl-mini-cells,
+.bowl-full-frames .bowl-mini-cells b {
+  min-height: 0.7rem;
+}
+
+.bowl-full-frames .bowl-mini-cells b {
+  font-size: 0.48rem;
+  padding: 0.04rem 0;
+}
+
+.bowl-full-frames .bowl-mini-cum {
+  min-height: 0.72rem;
+  font-size: 0.5rem;
+  padding: 0.02rem 0;
+}
+
+.bowl-score-accept {
+  width: 100%;
+  margin-top: 0.15rem;
+  padding: 0.72rem 1rem;
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.4);
+}
+
+.bowl-score-accept:active {
+  transform: scale(0.99);
 }
 
 .bowl-rules-modal,
@@ -720,11 +895,11 @@
   font-weight: 800;
 }
 
-/* Pista 3D (Three.js + Ammo) */
+/* Pista 3D (Three.js + Ammo) — pantalla completa del área de juego */
 .bowl-stage-3d {
   padding: 0;
   background: #141018;
-  min-height: min(62vh, 620px);
+  min-height: min(70vh, 720px);
 }
 
 .bowl-lane-3d {
@@ -766,10 +941,6 @@
 .bowl-lane-status.is-error {
   color: #fecaca;
   background: rgba(50, 10, 18, 0.82);
-}
-
-.bowl-stage-3d .bowl-frame-badge {
-  z-index: 5;
 }
 
 @media (prefers-reduced-motion: reduce) {

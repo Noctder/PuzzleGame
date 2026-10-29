@@ -23,8 +23,8 @@ const BASE_HEIGHT = 0.15;
 const TOP_HEIGHT = 0.65;
 const TRACK_WIDTH = 1.54;
 const TRACK_HALF_WIDTH = 0.5 * TRACK_WIDTH;
-/** Un poco más larga que el original, sin exagerar la cámara. */
-const TRACK_START_Z = 3.85;
+/** Pista alargada (~+25%) para más distancia bola→pinos. */
+const TRACK_START_Z = 4.85;
 const TRACK_END_Z = -1.6;
 const TRACK_MID_Z = 0.5 * (TRACK_START_Z + TRACK_END_Z);
 const TRACK_LENGTH = TRACK_START_Z - TRACK_END_Z;
@@ -73,9 +73,11 @@ const BALL_RG_MAX = 0.066;
 const BALL_I11 = BALL_MASS * BALL_RG_MIN * BALL_RG_MIN;
 const BALL_I22 = BALL_MASS * BALL_RG_MAX * BALL_RG_MAX;
 const BALL_I33 = BALL_I22;
-const BALL_POSITION_MAX = 0.53;
+/** Antes 0.53 (casi el borde): ahora la bola no puede ir tan a la orilla → canaleta más castigadora. */
+const BALL_POSITION_MAX = 0.4;
 const BALL_POSITION_MIN = -BALL_POSITION_MAX;
-const BALL_ANGLE_MAX = Math.PI / 12.0;
+/** Antes π/12: más ángulo permitido = gestos imperfectos pesan más. */
+const BALL_ANGLE_MAX = Math.PI / 10.0;
 const BALL_ANGLE_MIN = -BALL_ANGLE_MAX;
 const BALL_VELOCITY_MIN = 3.0;
 const BALL_VELOCITY_MAX = 6.0;
@@ -128,9 +130,14 @@ const ROLLING_FRICTION_PIN = 0.002;
 
 const GRAB_BALL_INERTIA_TIME = 0.5;
 
-const STANDING_PIN_OFFSET_MAX = 0.03;
+/**
+ * Criterio “sigue en pie”: antes era muy estricto (3 cm / ~5°), así un pino
+ * apenas rozado o tambaleando se contaba como tirado aunque se viera erguido.
+ * Ahora permite más desplazamiento e inclinación, alineado con lo que ve el jugador.
+ */
+const STANDING_PIN_OFFSET_MAX = 0.1;
 const STANDING_PIN_SQUARED_OFFSET_MAX = STANDING_PIN_OFFSET_MAX * STANDING_PIN_OFFSET_MAX;
-const STANDING_PIN_ANGLE_Y_MAX = Math.PI / 36.0;
+const STANDING_PIN_ANGLE_Y_MAX = Math.PI / 9.0; // ~20°
 const STANDING_PIN_COS_ANGLE_Y_MIN = Math.cos(STANDING_PIN_ANGLE_Y_MAX);
 
 const PIN_POSITIONS = [

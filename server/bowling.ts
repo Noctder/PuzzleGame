@@ -196,7 +196,7 @@ export function applyBowlThrow(
       // confiar en la máscara visual del cliente si es válida
       knocked = derivedKnocked
     }
-    gutter = Boolean(payload.gutter) || knocked === 0
+    gutter = Boolean(payload.gutter)
   } else {
     const sim = resolveBowlThrow(state.pins, aim, power, hook)
     nextPins = sim.nextPins
@@ -232,7 +232,8 @@ export function applyBowlThrow(
 
   if (strike) state.lastAction = '¡Strike!'
   else if (spare) state.lastAction = '¡Spare!'
-  else if (gutter || knocked === 0) state.lastAction = '¡A la canaleta!'
+  else if (gutter) state.lastAction = '¡A la canaleta!'
+  else if (knocked === 0) state.lastAction = 'Ningún pino…'
   else state.lastAction = `Derribó ${knocked} pino${knocked === 1 ? '' : 's'}`
 
   if (playerFrameComplete(state, playerId)) {

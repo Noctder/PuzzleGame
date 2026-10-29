@@ -332,7 +332,6 @@ export function WyrApp({
   const opponentVote = opponent ? wyr?.votes[opponent.id] ?? null : null
   const matched =
     bothPlayers && serverMyVote && opponentVote ? serverMyVote === opponentVote : false
-  const revealPending = Boolean(wyr?.revealed && !opponentFaceUp)
   const revealDone = Boolean(wyr?.revealed && opponentFaceUp)
 
   // El estado de ronda no va en el header (misma idea que los otros minijuegos).

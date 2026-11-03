@@ -15,7 +15,7 @@ type Props = {
   onBack: () => void
   /** Solo Ahorcado: selector Coop / Versus al crear */
   showAhMode?: boolean
-  /** Solo Uno: selector 2 / 3 jugadores (prueba) */
+  /** Solo Uno: selector 2 / 3 / 4 jugadores */
   showUnoPlayers?: boolean
 }
 
@@ -34,7 +34,7 @@ export function MiniLobby({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ahMode, setAhMode] = useState<AhMode>('coop')
-  const [unoMaxPlayers, setUnoMaxPlayers] = useState<2 | 3>(2)
+  const [unoMaxPlayers, setUnoMaxPlayers] = useState<2 | 3 | 4>(2)
   const [canResume, setCanResume] = useState(() => {
     const session = loadMiniSession()
     return session?.kind === kind
@@ -117,16 +117,13 @@ export function MiniLobby({
     )
   }
 
-  const eyebrow =
-    showUnoPlayers && unoMaxPlayers === 3
-      ? 'Prueba · 3 jugadores'
-      : showUnoPlayers
-        ? 'Juego para 2 o 3'
-        : 'Juego para dos'
+  const eyebrow = showUnoPlayers
+    ? `Juego para ${unoMaxPlayers}`
+    : 'Juego para dos'
 
   const createLabel =
-    showUnoPlayers && unoMaxPlayers === 3
-      ? 'Crear y esperar (3)'
+    showUnoPlayers && unoMaxPlayers > 2
+      ? `Crear y esperar (${unoMaxPlayers})`
       : 'Crear y esperar pareja'
 
   return (
@@ -182,7 +179,7 @@ export function MiniLobby({
         {showUnoPlayers && !canResume && (
           <div className="ah-mode-picker" role="group" aria-label="Jugadores">
             <span className="ah-mode-label">Jugadores</span>
-            <div className="ah-mode-toggle">
+            <div className="ah-mode-toggle is-thirds">
               <button
                 type="button"
                 className={unoMaxPlayers === 2 ? 'is-on' : ''}
@@ -197,11 +194,18 @@ export function MiniLobby({
               >
                 3
               </button>
+              <button
+                type="button"
+                className={unoMaxPlayers === 4 ? 'is-on' : ''}
+                onClick={() => setUnoMaxPlayers(4)}
+              >
+                4
+              </button>
             </div>
             <p className="ah-mode-hint">
               {unoMaxPlayers === 2
                 ? 'Clásico a dos. La partida arranca al unirse tu pareja.'
-                : 'Prueba a tres. La partida arranca cuando estén los 3.'}
+                : `Mesa de ${unoMaxPlayers}. La partida arranca cuando estén todos.`}
             </p>
           </div>
         )}

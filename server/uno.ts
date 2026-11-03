@@ -337,8 +337,10 @@ export function applyUnoPlay(
   cardIds: string[],
   chosenColor?: UnoColor,
   actorName?: string,
-  /** Objetivo del intercambio (obligatorio con 3+ jugadores) */
+  /** Objetivo del intercambio (obligatorio con 3+ jugadores si swapHands) */
   targetPlayerId?: string,
+  /** false = solo elige color (como comodín); true/omitido = cambia manos */
+  swapHands = true,
 ): boolean {
   if (state.phase !== 'playing' || state.turnPlayerId !== playerId) return false
   if (!cardIds.length) return false
@@ -379,8 +381,8 @@ export function applyUnoPlay(
   if (needsColorChoice(last) && !chosenColor) return false
   // En combo insano no hay comodines
   if (cards.length > 1 && cards.some((c) => needsColorChoice(c))) return false
-  // Intercambio a 3+: exigir rival válido antes de mutar
-  if (last.kind === 'swap' && seatCount(state) > 2) {
+  // Intercambio de manos a 3+: exigir rival válido antes de mutar
+  if (last.kind === 'swap' && swapHands && seatCount(state) > 2) {
     const tid = targetPlayerId?.trim()
     if (!tid || tid === playerId || !state.hands[tid]) return false
   }
@@ -412,20 +414,24 @@ export function applyUnoPlay(
       state.lastAction = `${who} jugó Intercambio final · ¡Ganó!`
       return true
     }
-    let target: string | null
-    if (twoPlayer) {
-      target = otherPlayer(state, playerId)
+    if (swapHands) {
+      let target: string | null
+      if (twoPlayer) {
+        target = otherPlayer(state, playerId)
+      } else {
+        const tid = targetPlayerId?.trim()
+        if (!tid || tid === playerId || !state.hands[tid]) return false
+        target = tid
+      }
+      if (target) {
+        const myHand = state.hands[playerId]!
+        const oppHand = state.hands[target]!
+        state.hands[playerId] = oppHand
+        state.hands[target] = myHand
+        state.lastAction = `${who} intercambió manos · ${colorLabel(state.currentColor)}`
+      }
     } else {
-      const tid = targetPlayerId?.trim()
-      if (!tid || tid === playerId || !state.hands[tid]) return false
-      target = tid
-    }
-    if (target) {
-      const myHand = state.hands[playerId]!
-      const oppHand = state.hands[target]!
-      state.hands[playerId] = oppHand
-      state.hands[target] = myHand
-      state.lastAction = `${who} intercambió manos · ${colorLabel(state.currentColor)}`
+      state.lastAction = `${who} jugó Intercambio · solo color · ${colorLabel(state.currentColor)}`
     }
     passTurn(state, playerId)
     return true

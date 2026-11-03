@@ -296,18 +296,36 @@ export function applyEpiPlay(
     action = 'Guante: descartó la mano rival y sacó 3 cartas'
   } else if (played.kind === 'treatment' && played.treatment === 'negligence') {
     // Cada herida solo se quita si el rival tiene ese mismo órgano y puede recibirla;
-    // si no lo tiene o es inmune (2 escudos), la herida se queda en el cuerpo propio
+    // si no lo tiene o es inmune (2 escudos), la herida se queda en el cuerpo propio.
+    // Si el órgano rival ya estaba infectado, un segundo virus lo destruye (igual que jugar virus).
+    let destroyed = 0
     for (const slot of myBody) {
       if (!slot?.infected) continue
-      const target = oppBody.find((s) => s?.color === slot.color)
-      if (!target || target.shields >= 2) continue
+      const targetIndex = oppBody.findIndex((s) => s?.color === slot.color)
+      if (targetIndex < 0) continue
+      const target = oppBody[targetIndex]!
+      if (target.shields >= 2) continue
       slot.infected = false
-      if (target.shields === 1) target.shields = 0
-      else target.infected = true
+      if (target.infected) {
+        state.discardPile.push({
+          id: `${played.id}-destroyed-${target.color}-${destroyed}`,
+          kind: 'organ',
+          color: target.color,
+        })
+        oppBody[targetIndex] = null
+        destroyed += 1
+      } else if (target.shields === 1) {
+        target.shields = 0
+      } else {
+        target.infected = true
+      }
     }
     effect = 'negligence'
     eventTarget = oppId
-    action = 'Negligencia: pasó al rival solo las heridas que pudo recibir'
+    action =
+      destroyed > 0
+        ? `Negligencia: pasó heridas y destruyó ${destroyed} órgano${destroyed === 1 ? '' : 's'} del rival`
+        : 'Negligencia: pasó al rival solo las heridas que pudo recibir'
   } else if (played.kind === 'treatment' && played.treatment === 'donation') {
     // Se intercambia el cuerpo completo: órganos, heridas y escudos cambian de dueño tal cual están
     const myOldBody = state.bodies[playerId]!

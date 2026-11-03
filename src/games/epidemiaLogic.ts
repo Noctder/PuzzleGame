@@ -91,7 +91,12 @@ export const EPI_TREATMENT_META: Record<EpiTreatment, { name: string; icon: stri
     hint: 'Intercambia uno de tus órganos por el mismo órgano del rival (mismo color), con su estado de heridas o escudos.',
   },
   glove: { name: 'Guante', icon: '🧤', hint: 'Descarta toda la mano del rival y le obliga a sacar solo 3 cartas.' },
-  negligence: { name: 'Negligencia', icon: '😱', hint: 'Pasa al rival solo las heridas que pueda recibir; las demás se quedan en tu cuerpo.' },
+  negligence: {
+    name: 'Negligencia',
+    icon: '😱',
+    hint:
+      'Pasa al rival las heridas de órganos que él también tenga. Si ese órgano ya tenía un virus, se destruye; si tiene un escudo, lo rompe. Las que no pueda recibir se quedan en tu cuerpo.',
+  },
   donation: { name: 'Donación', icon: '❤️', hint: 'Intercambia tu cuerpo completo con el del rival, tal como estén ambos.' },
 }
 

@@ -8,11 +8,13 @@ export type MiniKind =
   | 'epidemia'
   | 'bowling'
   | 'ahorcado'
+  | 'adivina'
 
 export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
 export type { EpiPublicState, EpiCard, EpiColor } from './epidemiaLogic'
 export type { BowlPublicState } from './bowlingLogic'
 export type { AhPublicState } from './ahorcadoLogic'
+export type { AqPublicState } from './adivinaLogic'
 
 export type MiniLobbySnapshot = {
   roomId: string
@@ -140,6 +142,8 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
   bowl?: import('./bowlingLogic').BowlPublicState
   /** Ahorcado (coop o versus; vista filtrada por jugador) */
   ah?: import('./ahorcadoLogic').AhPublicState
+  /** Adivina quién (secretos filtrados por jugador) */
+  aq?: import('./adivinaLogic').AqPublicState
 }
 
 export type MiniClientToServer = {
@@ -150,8 +154,8 @@ export type MiniClientToServer = {
       playerId: string
       /** Solo ahorcado: modo al crear la sala */
       ahMode?: import('./ahorcadoLogic').AhMode
-      /** Solo Uno: capacidad 2 o 3 (prueba) */
-      maxPlayers?: 2 | 3
+      /** Solo Uno: capacidad 2, 3 o 4 */
+      maxPlayers?: 2 | 3 | 4
     },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
   ) => void
@@ -202,8 +206,10 @@ export type MiniClientToServer = {
     cardId?: string
     cardIds?: string[]
     color?: import('./unoLogic').UnoColor
-    /** Objetivo de la carta intercambio (3+ jugadores) */
+    /** Objetivo de la carta intercambio (3+ jugadores, si swapHands) */
     targetPlayerId?: string
+    /** Intercambio: true = cambiar manos; false = solo color */
+    swapHands?: boolean
   }) => void
   unoDraw: () => void
   unoRematch: () => void
@@ -243,6 +249,11 @@ export type MiniClientToServer = {
   ahPickCard: (payload: { cardId: string }) => void
   /** Solo anfitrión; puede cambiar modo en la revancha */
   ahRematch: (payload?: { mode?: import('./ahorcadoLogic').AhMode }) => void
+  aqPick: (payload: { characterId: string }) => void
+  aqFlip: (payload: { characterId: string; faceUp?: boolean }) => void
+  aqAsk: (payload: { questionId: string }) => void
+  aqGuess: (payload: { characterId: string }) => void
+  aqRematch: () => void
 }
 
 export type MiniServerToClient = {

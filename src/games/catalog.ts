@@ -7,6 +7,7 @@ export type GameId =
   | 'epidemia'
   | 'bowling'
   | 'ahorcado'
+  | 'adivina'
 
 export type GameInfo = {
   id: GameId
@@ -60,8 +61,8 @@ export const GAMES: GameInfo[] = [
   {
     id: 'uno',
     title: '¡Uno!',
-    blurb: 'Cartas a dos: color, número, +2, salto y comodines. Quien se quede sin cartas gana.',
-    tag: 'Clásico · versus',
+    blurb: 'Color, número, +2, salto y comodines. De 2 a 4 jugadores; quien se quede sin cartas gana.',
+    tag: 'Clásico · 2–4',
     ready: true,
     accent: 'accent-uno',
     banner: '/hub/uno.jpg',
@@ -92,5 +93,14 @@ export const GAMES: GameInfo[] = [
     ready: true,
     accent: 'accent-ahorcado',
     banner: '/hub/ahorcado.jpg',
+  },
+  {
+    id: 'adivina',
+    title: 'Adivina quién',
+    blurb: '¡Adivina el personaje secreto! Pregunta por rasgos y descubre al rival.',
+    tag: 'Rápido · versus',
+    ready: true,
+    accent: 'accent-adivina',
+    banner: '/hub/adivina.jpg',
   },
 ]

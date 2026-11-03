@@ -21,6 +21,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   epidemia: 'epidemia',
   bowling: 'bowling',
   ahorcado: 'ahorcado',
+  adivina: 'adivina',
 }
 
 export function MainMenu({

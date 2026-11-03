@@ -8,6 +8,7 @@ import type { MiniKind, MiniRoomSnapshot } from './games/minitypes'
 import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
 import { AhorcadoApp } from './games/AhorcadoApp'
+import { AdivinaApp } from './games/AdivinaApp'
 import { EpidemiaApp } from './games/EpidemiaApp'
 import { BowlingApp } from './games/BowlingApp'
 import { PuzzleApp } from './games/PuzzleApp'
@@ -25,6 +26,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   epidemia: 'epidemia',
   bowling: 'bowling',
   ahorcado: 'ahorcado',
+  adivina: 'adivina',
 }
 
 export default function App() {
@@ -210,6 +212,15 @@ export default function App() {
           onBack={backToMenu}
           initialRoom={bootFor('ahorcado')?.room}
           initialPlayerName={bootFor('ahorcado')?.playerName}
+        />
+      )}
+      {game === 'adivina' && (
+        <AdivinaApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('adivina')?.room}
+          initialPlayerName={bootFor('adivina')?.playerName}
         />
       )}
     </div>

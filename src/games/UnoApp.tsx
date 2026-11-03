@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import {
@@ -151,7 +151,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     () => initialPlayerName || localStorage.getItem('puzzle-name') || '',
   )
   const [pendingWild, setPendingWild] = useState<UnoCard | null>(null)
-  /** Rival elegido para ⇄ (solo con 3+ jugadores) */
+  /** Intercambio: null = eligiendo modo; 'hands' | 'color' = ya decidido */
+  const [pendingSwapMode, setPendingSwapMode] = useState<'hands' | 'color' | null>(null)
+  /** Rival elegido para ⇄ (solo con 3+ jugadores y modo manos) */
   const [pendingSwapTarget, setPendingSwapTarget] = useState<string | null>(null)
   const [fly, setFly] = useState<FlyFx | null>(null)
   const [busy, setBusy] = useState(false)
@@ -549,7 +551,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         connected={connected}
         kind="uno"
         title="¡Uno!"
-        blurb="El clásico de cartas. Coincide color o número… y grita UNO. Prueba también a 3."
+        blurb="El clásico de cartas. Coincide color o número… y grita UNO. De 2 a 4 jugadores."
         showUnoPlayers
         onJoined={(r, name) => {
           setPlayerName(name)
@@ -619,6 +621,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     color?: UnoColor,
     animate = true,
     targetPlayerId?: string,
+    swapHands?: boolean,
   ) {
     setBusy(true)
     setCombo([])
@@ -643,7 +646,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       Boolean(lastCard && needsColorChoice(lastCard) && color == null)
 
     if (skipAnim) {
-      socket.emit('unoPlay', { cardIds, color, targetPlayerId })
+      socket.emit('unoPlay', { cardIds, color, targetPlayerId, swapHands })
       setBusy(false)
       return
     }
@@ -660,7 +663,7 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     let i = 0
 
     const finish = () => {
-      socket.emit('unoPlay', { cardIds, color, targetPlayerId })
+      socket.emit('unoPlay', { cardIds, color, targetPlayerId, swapHands })
       setFly(null)
       const last = shots[shots.length - 1]
       if (last) {
@@ -758,17 +761,22 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     setCombo([])
     if (needsColorChoice(card)) {
       setPendingWild(card)
-      if (card.kind === 'swap' && room.players.length > 2) {
-        setPendingSwapTarget(null)
-      } else if (card.kind === 'swap') {
-        const only = room.players.find((p) => p.id !== myId)?.id ?? null
-        setPendingSwapTarget(only)
-      } else {
-        setPendingSwapTarget(null)
-      }
+      setPendingSwapTarget(null)
+      setPendingSwapMode(null)
       return
     }
     emitPlay([card.id], undefined, true)
+  }
+
+  function chooseSwapMode(mode: 'hands' | 'color') {
+    if (!room || !pendingWild || pendingWild.kind !== 'swap') return
+    setPendingSwapMode(mode)
+    if (mode === 'hands' && room.players.length <= 2) {
+      const only = room.players.find((p) => p.id !== myId)?.id ?? null
+      setPendingSwapTarget(only)
+    } else {
+      setPendingSwapTarget(null)
+    }
   }
 
   function confirmCombo() {
@@ -778,17 +786,23 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
 
   function confirmWild(color: UnoColor) {
     if (!room || !pendingWild || busy) return
-    if (pendingWild.kind === 'swap' && room.players.length > 2 && !pendingSwapTarget) return
+    const wantsHands = pendingWild.kind === 'swap' && pendingSwapMode === 'hands'
+    if (wantsHands && room.players.length > 2 && !pendingSwapTarget) return
+    if (pendingWild.kind === 'swap' && pendingSwapMode == null) return
     const card = pendingWild
-    const target = pendingWild.kind === 'swap' ? pendingSwapTarget ?? undefined : undefined
+    const target = wantsHands ? pendingSwapTarget ?? undefined : undefined
+    const swapHands = pendingWild.kind === 'swap' ? pendingSwapMode === 'hands' : undefined
     setPendingWild(null)
     setPendingSwapTarget(null)
-    emitPlay([card.id], color, false, target)
+    setPendingSwapMode(null)
+    // Misma animación de vuelo que el resto (antes iba con animate=false)
+    emitPlay([card.id], color, true, target, swapHands)
   }
 
   function cancelWild() {
     setPendingWild(null)
     setPendingSwapTarget(null)
+    setPendingSwapMode(null)
   }
 
   function onDraw() {
@@ -839,6 +853,20 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const oppCount = uno?.opponentCount ?? opponents.reduce((s, o) => s + o.count, 0)
   const oppShown = Math.max(0, oppCount - oppHide + oppVisualPad)
   const multiOpp = opponents.length > 1
+  const isQuad = opponents.length >= 3
+  const isTrio = opponents.length === 2
+  const seatIds = room.players.map((p) => p.id)
+  const mySeatIdx = seatIds.indexOf(myId)
+  const oppById = (id: string) =>
+    opponents.find((o) => o.id === id) ?? { id, count: 0 }
+  const quadSeats =
+    opponents.length === 3 && mySeatIdx >= 0 && seatIds.length === 4
+      ? {
+          right: oppById(seatIds[(mySeatIdx + 1) % 4]!),
+          across: oppById(seatIds[(mySeatIdx + 2) % 4]!),
+          left: oppById(seatIds[(mySeatIdx + 3) % 4]!),
+        }
+      : null
   const handAfterFly = hand.filter((c) => !flyingOut.has(c.id))
   const visibleHand =
     handHide > 0 ? handAfterFly.slice(0, Math.max(0, handAfterFly.length - handHide)) : handAfterFly
@@ -857,8 +885,115 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   const hideHint = showComboDock || busy || flyingOut.size > 0
   const isHost = room.hostId === myId
 
+  function renderOppSeat(
+    opp: { id: string; count: number },
+    opts?: { seatClass?: string; maxBacks?: number },
+  ) {
+    const name = room.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
+    const score = uno?.scores[opp.id] ?? 0
+    const isTurn = uno?.turnPlayerId === opp.id
+    const maxBacks = opts?.maxBacks ?? 8
+    const shown = Math.min(Math.max(opp.count, 0), maxBacks)
+    return (
+      <div
+        className={`uno-opponent is-seat ${isTurn ? 'is-turn' : ''} ${opts?.seatClass ?? ''}`.trim()}
+        aria-label={`${name}: ${opp.count} cartas`}
+      >
+        <div className="uno-opp-stack" style={{ ['--n' as string]: Math.max(shown, 1) }}>
+          {Array.from({ length: shown }, (_, i) => (
+            <img
+              key={i}
+              className="uno-card-back"
+              src="/uno/back.jpg"
+              alt=""
+              style={{ ['--i' as string]: i }}
+              draggable={false}
+            />
+          ))}
+        </div>
+        <span className="uno-count-badge">
+          {name} ({score}) · {opp.count} cartas
+        </span>
+      </div>
+    )
+  }
+
+  const boardMid = (
+    <div className="uno-mid">
+      <div className="uno-react-stage" aria-hidden={!reaction}>
+        <MiniReactFloat reaction={reaction} />
+      </div>
+
+      <div
+        className={`uno-board-msg ${myTurn ? 'is-mine' : ''} ${
+          uno?.phase === 'finished' ? 'is-done' : ''
+        }`}
+        role="status"
+        aria-live="polite"
+      >
+        <p className="uno-board-turn">{status}</p>
+        {displayAction ? <p className="uno-board-action">{displayAction}</p> : null}
+        {pendingDraw > 0 && (
+          <p className="uno-pending">
+            Acumulado: <strong>+{pendingDraw}</strong>
+            {mustAbsorb ? ' · Defiende con +2/+4 o tómalo del mazo' : ''}
+          </p>
+        )}
+      </div>
+
+      <div className="uno-table">
+        <button
+          ref={drawRef}
+          type="button"
+          className={`uno-draw-pile ${reshuffling ? 'is-reshuffling' : ''} ${
+            mustAbsorb ? 'is-danger' : ''
+          }`}
+          disabled={!canDraw}
+          onClick={onDraw}
+          title={
+            mustAbsorb
+              ? `Tomar +${pendingDraw}`
+              : playable.size > 0
+                ? 'Tienes cartas jugables'
+                : rules.drawUntilPlayable
+                  ? 'Robar hasta una jugable'
+                  : 'Robar 1 carta'
+          }
+        >
+          <img src="/uno/back.jpg" alt="Mazo" draggable={false} />
+          <span>{uno?.drawCount ?? 0}</span>
+          {reshuffling && <em className="uno-reshuffle-tag">Barajando…</em>}
+          {mustAbsorb && <em className="uno-absorb-tag">+{pendingDraw}</em>}
+        </button>
+
+        <div
+          ref={discardRef}
+          className={`uno-discard color-${currentColor} ${discardPop ? 'is-pop' : ''}`}
+        >
+          {displayTop ? (
+            <UnoCardImg sprite={displayTop.sprite} alt="Descarte" />
+          ) : (
+            <span className="uno-empty">—</span>
+          )}
+          {comboChip != null && comboChip > 0 && (
+            <em className="uno-combo-chip" aria-hidden>
+              ×{comboChip}
+            </em>
+          )}
+          <span className="uno-color-chip" title={colorLabel(currentColor)}>
+            {colorLabel(currentColor)}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
-    <div className={`mini-game uno-theme ${showComboDock ? 'has-combo-dock' : ''}`}>
+    <div
+      className={`mini-game uno-theme ${showComboDock ? 'has-combo-dock' : ''} ${
+        isQuad ? 'is-quad' : isTrio ? 'is-trio' : ''
+      }`}
+    >
       <MiniToolbar
         roomId={room.roomId}
         localPlayerId={myId}
@@ -897,145 +1032,69 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
         }
       />
 
-      <div className="uno-wrap">
-        {multiOpp ? (
-          <div className="uno-opponents" ref={oppRef} aria-label="Rivales">
-            {opponents.map((opp) => {
-              const name = room.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
-              const score = uno?.scores[opp.id] ?? 0
-              const isTurn = uno?.turnPlayerId === opp.id
-              const shown = Math.min(Math.max(opp.count, 0), 8)
-              return (
-                <div
-                  key={opp.id}
-                  className={`uno-opponent is-seat ${isTurn ? 'is-turn' : ''}`}
-                  aria-label={`${name}: ${opp.count} cartas`}
-                >
-                  <div
-                    className="uno-opp-stack"
-                    style={{ ['--n' as string]: Math.max(shown, 1) }}
-                  >
-                    {Array.from({ length: shown }, (_, i) => (
-                      <img
-                        key={i}
-                        className="uno-card-back"
-                        src="/uno/back.jpg"
-                        alt=""
-                        style={{ ['--i' as string]: i }}
-                        draggable={false}
-                      />
-                    ))}
-                  </div>
-                  <span className="uno-count-badge">
-                    {name} ({score}) · {opp.count}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        ) : (
-          <div className="uno-opponent" ref={oppRef} aria-label={`Rival: ${oppCount} cartas`}>
-            {(() => {
-              const opp = opponents[0]
-              const name = opp
-                ? room.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
-                : 'Rival'
-              const score = opp ? (uno?.scores[opp.id] ?? 0) : 0
-              const shown = Math.min(oppShown, 12)
-              return (
-                <>
-                  <div
-                    className="uno-opp-stack"
-                    style={{ ['--n' as string]: Math.max(shown, 1) }}
-                  >
-                    {Array.from({ length: shown }, (_, i) => (
-                      <img
-                        key={i}
-                        className="uno-card-back"
-                        src="/uno/back.jpg"
-                        alt=""
-                        style={{ ['--i' as string]: i }}
-                        draggable={false}
-                      />
-                    ))}
-                  </div>
-                  {oppShown > 12 && <span className="uno-more">+{oppShown - 12}</span>}
-                  <span className="uno-count-badge">
-                    {name} ({score}) · {oppCount}
-                  </span>
-                </>
-              )
-            })()}
-          </div>
-        )}
-
-        <div className="uno-mid">
-          <div className="uno-react-stage" aria-hidden={!reaction}>
-            <MiniReactFloat reaction={reaction} />
-          </div>
-
-          <div
-            className={`uno-board-msg ${myTurn ? 'is-mine' : ''} ${
-              uno?.phase === 'finished' ? 'is-done' : ''
-            }`}
-            role="status"
-            aria-live="polite"
-          >
-            <p className="uno-board-turn">{status}</p>
-            {displayAction ? <p className="uno-board-action">{displayAction}</p> : null}
-            {pendingDraw > 0 && (
-              <p className="uno-pending">
-                Acumulado: <strong>+{pendingDraw}</strong>
-                {mustAbsorb ? ' · Defiende con +2/+4 o tómalo del mazo' : ''}
-              </p>
-            )}
-          </div>
-
-          <div className="uno-table">
-            <button
-              ref={drawRef}
-              type="button"
-              className={`uno-draw-pile ${reshuffling ? 'is-reshuffling' : ''} ${
-                mustAbsorb ? 'is-danger' : ''
-              }`}
-              disabled={!canDraw}
-              onClick={onDraw}
-              title={
-                mustAbsorb
-                  ? `Tomar +${pendingDraw}`
-                  : playable.size > 0
-                    ? 'Tienes cartas jugables'
-                    : rules.drawUntilPlayable
-                      ? 'Robar hasta una jugable'
-                      : 'Robar 1 carta'
-              }
-            >
-              <img src="/uno/back.jpg" alt="Mazo" draggable={false} />
-              <span>{uno?.drawCount ?? 0}</span>
-              {reshuffling && <em className="uno-reshuffle-tag">Barajando…</em>}
-              {mustAbsorb && <em className="uno-absorb-tag">+{pendingDraw}</em>}
-            </button>
-
-            <div
-              ref={discardRef}
-              className={`uno-discard color-${currentColor} ${discardPop ? 'is-pop' : ''}`}
-            >
-              {displayTop ? (
-                <UnoCardImg sprite={displayTop.sprite} alt="Descarte" />
-              ) : (
-                <span className="uno-empty">—</span>
-              )}
-              {comboChip != null && comboChip > 0 && (
-                <em className="uno-combo-chip" aria-hidden>
-                  ×{comboChip}
-                </em>
-              )}
-              <span className="uno-color-chip" title={colorLabel(currentColor)}>
-                {colorLabel(currentColor)}
-              </span>
+      <div className={`uno-wrap ${quadSeats ? 'is-quad-table' : ''}`.trim()}>
+        {quadSeats ? (
+          <>
+            <div className="uno-opp-rail is-across" ref={oppRef} aria-label="Rival enfrente">
+              {renderOppSeat(quadSeats.across, { seatClass: 'is-across', maxBacks: 5 })}
             </div>
-          </div>
-        </div>
+            <div className="uno-mid-row">
+              <div className="uno-opp-rail is-left" aria-label="Rival izquierda">
+                {renderOppSeat(quadSeats.left, { seatClass: 'is-side', maxBacks: 5 })}
+              </div>
+              {boardMid}
+              <div className="uno-opp-rail is-right" aria-label="Rival derecha">
+                {renderOppSeat(quadSeats.right, { seatClass: 'is-side', maxBacks: 5 })}
+              </div>
+            </div>
+          </>
+        ) : multiOpp ? (
+          <>
+            <div className="uno-opponents" ref={oppRef} aria-label="Rivales">
+              {opponents.map((opp) => (
+                <Fragment key={opp.id}>{renderOppSeat(opp)}</Fragment>
+              ))}
+            </div>
+            {boardMid}
+          </>
+        ) : (
+          <>
+            <div className="uno-opponent" ref={oppRef} aria-label={`Rival: ${oppCount} cartas`}>
+              {(() => {
+                const opp = opponents[0]
+                const name = opp
+                  ? room.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
+                  : 'Rival'
+                const score = opp ? (uno?.scores[opp.id] ?? 0) : 0
+                const shown = Math.min(oppShown, 12)
+                return (
+                  <>
+                    <div
+                      className="uno-opp-stack"
+                      style={{ ['--n' as string]: Math.max(shown, 1) }}
+                    >
+                      {Array.from({ length: shown }, (_, i) => (
+                        <img
+                          key={i}
+                          className="uno-card-back"
+                          src="/uno/back.jpg"
+                          alt=""
+                          style={{ ['--i' as string]: i }}
+                          draggable={false}
+                        />
+                      ))}
+                    </div>
+                    {oppShown > 12 && <span className="uno-more">+{oppShown - 12}</span>}
+                    <span className="uno-count-badge">
+                      {name} ({score}) · {oppCount} cartas
+                    </span>
+                  </>
+                )
+              })()}
+            </div>
+            {boardMid}
+          </>
+        )}
 
         <div className="uno-hand-shell">
           {handScroll.left && (
@@ -1180,7 +1239,35 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
       {pendingWild && (
         <div className="uno-color-modal" role="dialog" aria-modal="true">
           <div className="uno-color-card">
-            {pendingWild.kind === 'swap' && room.players.length > 2 && !pendingSwapTarget ? (
+            {pendingWild.kind === 'swap' && pendingSwapMode == null ? (
+              <>
+                <p>Intercambio · ¿qué quieres hacer?</p>
+                <div className="uno-swap-targets">
+                  <button
+                    type="button"
+                    className="uno-swap-target"
+                    onClick={() => chooseSwapMode('hands')}
+                  >
+                    Cambiar manos
+                    <small>Intercambias tu mano con un rival</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="uno-swap-target"
+                    onClick={() => chooseSwapMode('color')}
+                  >
+                    Solo cambiar color
+                    <small>Como un comodín, sin tocar las manos</small>
+                  </button>
+                </div>
+                <button type="button" className="ghost" onClick={cancelWild}>
+                  Cancelar
+                </button>
+              </>
+            ) : pendingWild.kind === 'swap' &&
+              pendingSwapMode === 'hands' &&
+              room.players.length > 2 &&
+              !pendingSwapTarget ? (
               <>
                 <p>Intercambio · ¿con quién?</p>
                 <div className="uno-swap-targets">
@@ -1195,10 +1282,19 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
                         onClick={() => setPendingSwapTarget(p.id)}
                       >
                         {p.name}
-                        <small>{uno?.opponents.find((o) => o.id === p.id)?.count ?? '?'} cartas</small>
+                        <small>
+                          {uno?.opponents.find((o) => o.id === p.id)?.count ?? '?'} cartas
+                        </small>
                       </button>
                     ))}
                 </div>
+                <button
+                  type="button"
+                  className="ghost uno-swap-back"
+                  onClick={() => setPendingSwapMode(null)}
+                >
+                  ← Volver
+                </button>
                 <button type="button" className="ghost" onClick={cancelWild}>
                   Cancelar
                 </button>
@@ -1207,20 +1303,29 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
               <>
                 <p>
                   {pendingWild.kind === 'swap'
-                    ? pendingSwapTarget
-                      ? `Intercambio con ${
-                          room.players.find((p) => p.id === pendingSwapTarget)?.name ?? 'rival'
-                        } · elige color`
-                      : 'Intercambio · elige color'
+                    ? pendingSwapMode === 'hands'
+                      ? pendingSwapTarget
+                        ? `Intercambio con ${
+                            room.players.find((p) => p.id === pendingSwapTarget)?.name ?? 'rival'
+                          } · elige color`
+                        : 'Intercambio · elige color'
+                      : 'Solo color · elige color'
                     : 'Elige un color'}
                 </p>
-                {pendingWild.kind === 'swap' && room.players.length > 2 && pendingSwapTarget && (
+                {pendingWild.kind === 'swap' && (
                   <button
                     type="button"
                     className="ghost uno-swap-back"
-                    onClick={() => setPendingSwapTarget(null)}
+                    onClick={() => {
+                      if (pendingSwapMode === 'hands' && room.players.length > 2) {
+                        setPendingSwapTarget(null)
+                      } else {
+                        setPendingSwapMode(null)
+                        setPendingSwapTarget(null)
+                      }
+                    }}
                   >
-                    ← Cambiar rival
+                    ← Volver
                   </button>
                 )}
                 <div className="uno-color-grid">
@@ -1341,9 +1446,9 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
               <span>
                 <strong>Carta intercambio</strong>
                 <small>
-                  Añade comodines ⇄ al mazo: eliges color y, con 3+ jugadores, con quién cambiar
-                  manos. A 2 es automático con el rival. Si es tu última carta, solo elige color
-                  (sin intercambio).
+                  Añade comodines ⇄ al mazo. Al jugarla eliges: cambiar manos con un rival, o solo
+                  cambiar color (como comodín). Con 3+ jugadores eliges con quién. Si es tu última
+                  carta, solo elige color (sin intercambio).
                 </small>
               </span>
             </label>

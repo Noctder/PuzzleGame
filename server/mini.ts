@@ -17,14 +17,16 @@ import type { UnoState } from '../src/games/unoLogic'
 import type { EpiState } from '../src/games/epidemiaLogic'
 import type { BowlState } from '../src/games/bowlingLogic'
 import type { AhMode, AhState } from '../src/games/ahorcadoLogic'
+import type { AqState } from '../src/games/adivinaLogic'
 import { emptyUno, publicUno } from './uno'
 import { emptyEpidemia, publicEpidemia } from './epidemia'
 import { emptyBowling, publicBowling } from './bowling'
 import { emptyAhorcado, publicAhorcado } from './ahorcado'
+import { emptyAdivina, publicAdivina } from './adivina'
 
 export type MiniRoom = Omit<
   MiniRoomSnapshot,
-  'bn' | 'uno' | 'epi' | 'bowl' | 'ah' | 'waitingRejoin'
+  'bn' | 'uno' | 'epi' | 'bowl' | 'ah' | 'aq' | 'waitingRejoin'
 > & {
   sockets: Map<string, string>
   /** Estado completo de batalla naval (con flotas ocultas) */
@@ -37,6 +39,8 @@ export type MiniRoom = Omit<
   bowlFull?: BowlState
   /** Ahorcado: la palabra secreta vive aquí */
   ahFull?: AhState
+  /** Adivina quién: secretos ocultos */
+  aqFull?: AqState
   /**
    * Asiento de una partida ya empezada: el jugador salió (o se fue a otra sala)
    * pero el estado se conserva para que vuelva el mismo id.
@@ -149,6 +153,7 @@ export function initKindState(
       epiFull: undefined,
       bowlFull: undefined,
       ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -160,6 +165,7 @@ export function initKindState(
       epiFull: undefined,
       bowlFull: undefined,
       ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -171,6 +177,7 @@ export function initKindState(
       epiFull: undefined,
       bowlFull: undefined,
       ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -182,6 +189,7 @@ export function initKindState(
       unoFull: undefined,
       bowlFull: undefined,
       ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -193,6 +201,7 @@ export function initKindState(
       unoFull: undefined,
       epiFull: undefined,
       ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -205,6 +214,19 @@ export function initKindState(
       unoFull: undefined,
       epiFull: undefined,
       bowlFull: undefined,
+      aqFull: undefined,
+      wyr: undefined,
+    }
+  }
+  if (kind === 'adivina') {
+    return {
+      aqFull: emptyAdivina(players),
+      c4: undefined,
+      bnFull: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
+      bowlFull: undefined,
+      ahFull: undefined,
       wyr: undefined,
     }
   }
@@ -216,6 +238,7 @@ export function initKindState(
     epiFull: undefined,
     bowlFull: undefined,
     ahFull: undefined,
+    aqFull: undefined,
   }
 }
 
@@ -533,6 +556,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       epiFull: _e,
       bowlFull: _o,
       ahFull: _a,
+      aqFull: _q,
       vacantSeat: _v,
       ...rest
     } = room
@@ -545,6 +569,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       epiFull,
       bowlFull: _o,
       ahFull: _a,
+      aqFull: _q,
       vacantSeat: _v,
       ...rest
     } = room
@@ -557,6 +582,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       epiFull: _e,
       bowlFull,
       ahFull: _a,
+      aqFull: _q,
       vacantSeat: _v,
       ...rest
     } = room
@@ -569,10 +595,24 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       epiFull: _e,
       bowlFull: _o,
       ahFull,
+      aqFull: _q,
       vacantSeat: _v,
       ...rest
     } = room
     snap = { ...rest, ah: publicAhorcado(ahFull, viewerId) }
+  } else if (room.kind === 'adivina' && room.aqFull) {
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull: _e,
+      bowlFull: _o,
+      ahFull: _a,
+      aqFull,
+      vacantSeat: _v,
+      ...rest
+    } = room
+    snap = { ...rest, aq: publicAdivina(aqFull, viewerId) }
   } else {
     const {
       sockets: _s,
@@ -581,6 +621,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       epiFull: _e,
       bowlFull: _o,
       ahFull: _a,
+      aqFull: _q,
       vacantSeat: _v,
       ...rest
     } = room

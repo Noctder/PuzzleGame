@@ -42,6 +42,13 @@ import {
   applyAhPickCard,
   rematchAhorcado,
 } from './ahorcado'
+import {
+  applyAdivinaAsk,
+  applyAdivinaFlip,
+  applyAdivinaGuess,
+  applyAdivinaPick,
+  rematchAdivina,
+} from './adivina'
 import type { AhMode } from '../src/games/ahorcadoLogic'
 import type { UnoColor, UnoHouseRules } from '../src/games/unoLogic'
 import { DEFAULT_UNO_RULES } from '../src/games/unoLogic'
@@ -606,7 +613,8 @@ function emitMiniRoom(room: MiniRoom) {
     room.kind === 'wyr' ||
     room.kind === 'epidemia' ||
     room.kind === 'bowling' ||
-    room.kind === 'ahorcado'
+    room.kind === 'ahorcado' ||
+    room.kind === 'adivina'
   ) {
     for (const [socketId, playerId] of room.sockets) {
       io.to(socketId).emit('miniRoomUpdated', publicMini(room, playerId))
@@ -720,9 +728,16 @@ io.on('connection', (socket) => {
     try {
       const kind = payload.kind as MiniKind
       if (
-        !['connect4', 'battleship', 'wyr', 'uno', 'epidemia', 'bowling', 'ahorcado'].includes(
-          kind,
-        )
+        ![
+          'connect4',
+          'battleship',
+          'wyr',
+          'uno',
+          'epidemia',
+          'bowling',
+          'ahorcado',
+          'adivina',
+        ].includes(kind)
       ) {
         ack({ ok: false, error: 'Juego no válido.' })
         return
@@ -780,7 +795,8 @@ io.on('connection', (socket) => {
       const ahMode: AhMode | undefined =
         kind === 'ahorcado' && payload.ahMode === 'versus' ? 'versus' : kind === 'ahorcado' ? 'coop' : undefined
       const maxPlayers =
-        kind === 'uno' && (payload.maxPlayers === 3 || payload.maxPlayers === 2)
+        kind === 'uno' &&
+        (payload.maxPlayers === 2 || payload.maxPlayers === 3 || payload.maxPlayers === 4)
           ? payload.maxPlayers
           : 2
       const room: MiniRoom = {
@@ -1186,6 +1202,8 @@ io.on('connection', (socket) => {
     const color = payload.color as UnoColor | undefined
     const targetPlayerId =
       typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : undefined
+    const swapHands =
+      typeof payload.swapHands === 'boolean' ? payload.swapHands : true
     const ids =
       Array.isArray(payload.cardIds) && payload.cardIds.length
         ? payload.cardIds
@@ -1193,7 +1211,17 @@ io.on('connection', (socket) => {
           ? [payload.cardId]
           : []
     const actorName = room.players.find((p) => p.id === currentPlayerId)?.name
-    if (!applyUnoPlay(room.unoFull, currentPlayerId, ids, color, actorName, targetPlayerId))
+    if (
+      !applyUnoPlay(
+        room.unoFull,
+        currentPlayerId,
+        ids,
+        color,
+        actorName,
+        targetPlayerId,
+        swapHands,
+      )
+    )
       return
     emitMiniRoom(room)
   })
@@ -1381,6 +1409,63 @@ io.on('connection', (socket) => {
     const mode: AhMode | undefined =
       payload?.mode === 'versus' || payload?.mode === 'coop' ? payload.mode : undefined
     room.ahFull = rematchAhorcado(room.ahFull, room.players, mode)
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqPick', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull || !room.started) return
+    if (!applyAdivinaPick(room.aqFull, room.players, currentPlayerId, payload?.characterId ?? ''))
+      return
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqFlip', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull || !room.started) return
+    if (
+      !applyAdivinaFlip(
+        room.aqFull,
+        currentPlayerId,
+        payload?.characterId ?? '',
+        payload?.faceUp,
+      )
+    )
+      return
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqAsk', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull || !room.started) return
+    if (!applyAdivinaAsk(room.aqFull, room.players, currentPlayerId, payload?.questionId ?? ''))
+      return
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqGuess', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull || !room.started) return
+    if (!applyAdivinaGuess(room.aqFull, room.players, currentPlayerId, payload?.characterId ?? ''))
+      return
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqRematch', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull) return
+    if (room.hostId !== currentPlayerId) return
+    room.aqFull = rematchAdivina(room.aqFull, room.players)
     emitMiniRoom(room)
   })
 

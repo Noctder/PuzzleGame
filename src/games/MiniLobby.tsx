@@ -15,8 +15,10 @@ type Props = {
   onBack: () => void
   /** Solo Ahorcado: selector Coop / Versus al crear */
   showAhMode?: boolean
-  /** Solo Uno: selector 2 / 3 / 4 jugadores */
+  /** Selector de capacidad (Uno: 2–4). Preferir maxPlayerOptions. */
   showUnoPlayers?: boolean
+  /** Opciones del selector de jugadores (p. ej. [2, 3] en Epidemia). */
+  maxPlayerOptions?: Array<2 | 3 | 4>
 }
 
 export function MiniLobby({
@@ -29,12 +31,16 @@ export function MiniLobby({
   onBack,
   showAhMode = false,
   showUnoPlayers = false,
+  maxPlayerOptions,
 }: Props) {
+  const playerOptions: Array<2 | 3 | 4> =
+    maxPlayerOptions ?? (showUnoPlayers ? [2, 3, 4] : [])
+  const showPlayerPicker = playerOptions.length > 0
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('puzzle-name') ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ahMode, setAhMode] = useState<AhMode>('coop')
-  const [unoMaxPlayers, setUnoMaxPlayers] = useState<2 | 3 | 4>(2)
+  const [roomMaxPlayers, setRoomMaxPlayers] = useState<2 | 3 | 4>(playerOptions[0] ?? 2)
 
   function persistName(name: string) {
     setPlayerName(name)
@@ -53,7 +59,7 @@ export function MiniLobby({
         playerName: name,
         playerId: getStablePlayerId(),
         ...(showAhMode ? { ahMode } : {}),
-        ...(showUnoPlayers ? { maxPlayers: unoMaxPlayers } : {}),
+        ...(showPlayerPicker ? { maxPlayers: roomMaxPlayers } : {}),
       },
       (result) => {
         setBusy(false)
@@ -67,13 +73,13 @@ export function MiniLobby({
     )
   }
 
-  const eyebrow = showUnoPlayers
-    ? `Juego para ${unoMaxPlayers}`
+  const eyebrow = showPlayerPicker
+    ? `Juego para ${roomMaxPlayers}`
     : 'Juego para dos'
 
   const createLabel =
-    showUnoPlayers && unoMaxPlayers > 2
-      ? `Crear y esperar (${unoMaxPlayers})`
+    showPlayerPicker && roomMaxPlayers > 2
+      ? `Crear y esperar (${roomMaxPlayers})`
       : 'Crear y esperar pareja'
 
   return (
@@ -126,36 +132,27 @@ export function MiniLobby({
           </div>
         )}
 
-        {showUnoPlayers && (
+        {showPlayerPicker && (
           <div className="ah-mode-picker" role="group" aria-label="Jugadores">
             <span className="ah-mode-label">Jugadores</span>
-            <div className="ah-mode-toggle is-thirds">
-              <button
-                type="button"
-                className={unoMaxPlayers === 2 ? 'is-on' : ''}
-                onClick={() => setUnoMaxPlayers(2)}
-              >
-                2
-              </button>
-              <button
-                type="button"
-                className={unoMaxPlayers === 3 ? 'is-on' : ''}
-                onClick={() => setUnoMaxPlayers(3)}
-              >
-                3
-              </button>
-              <button
-                type="button"
-                className={unoMaxPlayers === 4 ? 'is-on' : ''}
-                onClick={() => setUnoMaxPlayers(4)}
-              >
-                4
-              </button>
+            <div
+              className={`ah-mode-toggle ${playerOptions.length >= 3 ? 'is-thirds' : 'is-halves'}`}
+            >
+              {playerOptions.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={roomMaxPlayers === n ? 'is-on' : ''}
+                  onClick={() => setRoomMaxPlayers(n)}
+                >
+                  {n}
+                </button>
+              ))}
             </div>
             <p className="ah-mode-hint">
-              {unoMaxPlayers === 2
+              {roomMaxPlayers === 2
                 ? 'Clásico a dos. La partida arranca al unirse tu pareja.'
-                : `Mesa de ${unoMaxPlayers}. La partida arranca cuando estén todos.`}
+                : `Mesa de ${roomMaxPlayers}. La partida arranca cuando estén todos.`}
             </p>
           </div>
         )}

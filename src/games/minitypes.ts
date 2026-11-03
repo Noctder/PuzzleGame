@@ -154,7 +154,7 @@ export type MiniClientToServer = {
       playerId: string
       /** Solo ahorcado: modo al crear la sala */
       ahMode?: import('./ahorcadoLogic').AhMode
-      /** Solo Uno: capacidad 2, 3 o 4 */
+      /** Capacidad de sala (Uno 2–4, Epidemia 2–3) */
       maxPlayers?: 2 | 3 | 4
     },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,

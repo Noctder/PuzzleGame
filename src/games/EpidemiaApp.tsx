@@ -8,6 +8,7 @@ import {
   epiCanHitSlot,
   epiCardTitle,
   epiHasColor,
+  epiNeedsRivalTarget,
   epiNeedsSlot,
   epiOrganCardImage,
   epiUserCardImage,
@@ -81,7 +82,7 @@ const EPI_CARD_CATALOG: {
   {
     group: 'Dolencias',
     sharedEffect:
-      'Infectan el órgano rival del mismo color. Si ya está infectado, lo destruyen; si tiene escudo, se lo rompen; si es inmune, no le hacen nada.',
+      'Infectan el órgano de un rival del mismo color. Si ya está infectado, lo destruyen; si tiene escudo, se lo rompen; si es inmune, no le hacen nada. Con 3 jugadores eliges a quién atacar.',
     cards: EPI_COLORS.map((color) => ({
       card: { id: `catalog-virus-${color}`, kind: 'virus' as const, color },
     })),
@@ -99,11 +100,13 @@ const EPI_CARD_CATALOG: {
     cards: [
       {
         card: { id: 'catalog-superbrote', kind: 'virus', color: 'wild' },
-        effect: 'Hiere cualquier órgano rival, sin importar su color. Si ya está infectado lo destruye; el escudo lo frena una vez y el inmune no se daña.',
+        effect:
+          'Hiere cualquier órgano de un rival, sin importar su color. Si ya está infectado lo destruye; el escudo lo frena una vez y el inmune no se daña.',
       },
       {
         card: { id: 'catalog-supercura', kind: 'medicine', color: 'wild' },
-        effect: 'Cura cualquier órgano de tu cuerpo, sin importar su color; si está sano, lo protege con un escudo.',
+        effect:
+          'Cura cualquier órgano de tu cuerpo, sin importar su color; si está sano, lo protege con un escudo.',
       },
       {
         card: { id: 'catalog-superorgano', kind: 'organ', color: 'wild' },
@@ -138,6 +141,10 @@ function BodyBoard({
   color,
   body,
   side,
+  compact = false,
+  targetable = false,
+  focused = false,
+  acceptSlots = true,
   selectedCard,
   swapSource,
   swapSourceColor,
@@ -145,12 +152,18 @@ function BodyBoard({
   eventTargetId,
   eventIndex,
   ownerId,
+  onFocus,
   onSlot,
 }: {
   title: string
   color?: string
   body: EpiBody
   side: 'mine' | 'opponent'
+  compact?: boolean
+  targetable?: boolean
+  focused?: boolean
+  /** Si false (rival no enfocado en 3P), no resalta ni acepta slots */
+  acceptSlots?: boolean
   selectedCard: EpiCard | null
   swapSource: number | null
   swapSourceColor: string | null
@@ -158,24 +171,53 @@ function BodyBoard({
   eventTargetId: string | null
   eventIndex: number | null
   ownerId: string
-  onSlot: (side: 'mine' | 'opponent', index: number) => void
+  onFocus?: () => void
+  onSlot: (side: 'mine' | 'opponent', index: number, ownerId: string) => void
 }) {
   const healthy = body.filter((s) => s && !s.infected).length
   return (
-    <section className={`epi-body-panel is-${side}`} aria-label={`Cuerpo de ${title}`}>
-      <header>
+    <section
+      className={`epi-body-panel is-${side} ${compact ? 'is-compact' : ''} ${
+        targetable ? 'is-targetable' : ''
+      } ${focused ? 'is-focused' : ''}`}
+      aria-label={`Cuerpo de ${title}`}
+      onClick={
+        targetable && onFocus
+          ? (e) => {
+              // Clic en el panel (header / vacío) elige rival; los slots hacen stopPropagation
+              if (e.target === e.currentTarget || (e.target as HTMLElement).closest('header')) {
+                onFocus()
+              }
+            }
+          : undefined
+      }
+    >
+      <header
+        role={targetable ? 'button' : undefined}
+        tabIndex={targetable ? 0 : undefined}
+        onClick={targetable && onFocus ? () => onFocus() : undefined}
+        onKeyDown={
+          targetable && onFocus
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onFocus()
+                }
+              }
+            : undefined
+        }
+      >
         <strong style={{ color }}>{title}</strong>
         <span>{healthy}/4 órganos sanos</span>
       </header>
       <div className="epi-body-grid">
         {body.map((slot, index) => {
           let valid = false
-          if (selectedCard) {
+          if (selectedCard && acceptSlots) {
             if (selectedCard.kind === 'treatment' && selectedCard.treatment === 'swap') {
               if (side === 'mine') {
                 valid = Boolean(slot)
               } else if (slot && swapSourceColor) {
-                // Solo resalta el mismo órgano (mismo color) del rival
                 valid = slot.color === swapSourceColor
               }
             } else if (side === 'mine') {
@@ -194,8 +236,19 @@ function BodyBoard({
               } ${slot && slot.shields >= 2 ? 'is-immune' : ''} ${valid ? 'is-valid' : ''} ${
                 swapSource === index && side === 'mine' ? 'is-source' : ''
               } ${hit ? 'is-event' : ''}`}
-              onClick={() => onSlot(side, index)}
-              disabled={!slot && !valid}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (targetable && onFocus && !focused) {
+                  onFocus()
+                  // Misma pulsación: si el slot vale, onSlot jugará con este rival
+                }
+                onSlot(side, index, ownerId)
+              }}
+              disabled={
+                targetable && !focused
+                  ? false // permiten elegir rival tocando un slot
+                  : !slot && !valid
+              }
               aria-label={
                 slot
                   ? `${EPI_ORGAN_META[slot.color].name}, ${slotStatus(slot)}`
@@ -239,6 +292,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   )
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [swapSource, setSwapSource] = useState<number | null>(null)
+  const [targetRivalId, setTargetRivalId] = useState<string | null>(null)
   const [discardMode, setDiscardMode] = useState(false)
   const [discardIds, setDiscardIds] = useState<string[]>([])
   const [rulesOpen, setRulesOpen] = useState(false)
@@ -265,6 +319,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   useEffect(() => {
     setSelectedId(null)
     setSwapSource(null)
+    setTargetRivalId(null)
     setDiscardMode(false)
     setDiscardIds([])
   }, [turnKey, eventSeq])
@@ -290,7 +345,6 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
     ro?.observe(el)
     window.addEventListener('resize', sync)
-    // Tras pintar cartas nuevas (animación / layout)
     const t = window.setTimeout(sync, 80)
     return () => {
       window.clearTimeout(t)
@@ -307,7 +361,8 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         connected={connected}
         kind="epidemia"
         title="¡Epidemia!"
-        blurb="Completa tu cuerpo con órganos sanos mientras infectas el cuerpo rival."
+        blurb="Completa tu cuerpo con órganos sanos mientras infectas a los rivales. De 2 a 3 jugadores."
+        maxPlayerOptions={[2, 3]}
         onJoined={(r, name) => {
           setPlayerName(name)
           setRoom(r)
@@ -317,13 +372,20 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     )
   }
 
-  const waiting = room.players.length < 2 && !room.started
+  const maxPlayers = room.maxPlayers ?? 2
+  const waiting = room.players.length < maxPlayers && !room.started
   if (waiting) {
+    const need = maxPlayers - room.players.length
     return (
       <WaitingRoom
         roomId={room.roomId}
         onBack={onBack}
-        hint="Comparte el código para que tu pareja se una al brote. La partida arranca cuando entren los dos."
+        title={`Esperando jugadores (${room.players.length}/${maxPlayers})`}
+        hint={
+          maxPlayers >= 3
+            ? `Comparte el código. Falta${need === 1 ? '' : 'n'} ${need} jugador${need === 1 ? '' : 'es'} para empezar el brote.`
+            : 'Comparte el código para que tu pareja se una al brote. La partida arranca cuando entren los dos.'
+        }
         theme="epidemia"
       />
     )
@@ -331,34 +393,48 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
 
   const myId = getStablePlayerId()
   const me = room.players.find((p) => p.id === myId) ?? null
-  const opponent = room.players.find((p) => p.id !== myId) ?? null
+  const opponents = epi?.opponents ?? []
+  const isTrio = opponents.length >= 2
+  const singleOpp = !isTrio ? opponents[0] ?? null : null
+  const playersById = new Map(room.players.map((p) => [p.id, p]))
+  const turnPlayer = room.players.find((p) => p.id === epi?.turnPlayerId) ?? null
+  const winner = room.players.find((p) => p.id === epi?.winnerId) ?? null
   const myTurn = Boolean(epi && epi.turnPlayerId === myId && epi.phase === 'playing')
   const finished = epi?.phase === 'finished'
   const iWon = finished && epi?.winnerId === myId
   const selected = epi?.myHand.find((c) => c.id === selectedId) ?? null
+  const needsRival = Boolean(selected && epiNeedsRivalTarget(selected))
+  const instantRivalPlay =
+    selected?.kind === 'treatment' &&
+    (selected.treatment === 'glove' ||
+      selected.treatment === 'negligence' ||
+      selected.treatment === 'donation')
 
   const status = finished
     ? iWon
       ? '¡Ganaste la partida!'
-      : `Ganó ${opponent?.name ?? 'tu rival'}`
+      : `Ganó ${winner?.name ?? 'otro jugador'}`
     : myTurn
       ? 'Tu turno'
-      : `Turno de ${opponent?.name ?? 'tu rival'}`
+      : `Turno de ${turnPlayer?.name ?? 'otro'}`
 
   let hint = 'Elige una carta de tu mano.'
-  if (finished) hint = iWon ? 'Cuerpo completo. ¡Bien jugado!' : 'Tu rival completó su cuerpo primero.'
-  else if (!myTurn) hint = `Esperando a ${opponent?.name ?? 'tu rival'}…`
+  if (finished) hint = iWon ? 'Cuerpo completo. ¡Bien jugado!' : `${winner?.name ?? 'Otro'} completó su cuerpo primero.`
+  else if (!myTurn) hint = `Esperando a ${turnPlayer?.name ?? 'otro jugador'}…`
   else if (discardMode) {
     hint =
       discardIds.length === 0
         ? 'Toca todas las cartas que quieras descartar; al terminar tu turno robarás hasta tener 5.'
         : `Descartarás ${discardIds.length} ${discardIds.length === 1 ? 'carta' : 'cartas'}. Pulsa «Terminar turno» para robar hasta tener 5.`
-  }
-  else if (selected?.kind === 'treatment' && selected.treatment === 'swap') {
+  } else if (selected && needsRival && isTrio && !targetRivalId) {
+    hint = instantRivalPlay
+      ? 'Elige a quién afectar: toca el panel del rival.'
+      : 'Elige a quién atacar: toca el panel o el cuerpo del rival.'
+  } else if (selected?.kind === 'treatment' && selected.treatment === 'swap') {
     hint =
       swapSource === null
         ? 'Toca uno de tus órganos para ofrecerlo en el trasplante.'
-        : 'Ahora toca el mismo órgano del rival (mismo color).'
+        : 'Ahora toca el mismo órgano del rival elegido (mismo color).'
   } else if (selected) {
     const needs = epiNeedsSlot(selected)
     if (needs === 'mine') hint = 'Ahora toca uno de tus órganos resaltados.'
@@ -369,6 +445,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   function clearSelection() {
     setSelectedId(null)
     setSwapSource(null)
+    setTargetRivalId(null)
     setDiscardMode(false)
     setDiscardIds([])
   }
@@ -382,6 +459,13 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   function play(card: EpiCard, targetPlayerId?: string, targetIndex?: number, sourceIndex?: number) {
     socket.emit('epiPlay', { cardId: card.id, targetPlayerId, targetIndex, sourceIndex })
     clearSelection()
+  }
+
+  function focusRival(rivalId: string) {
+    setTargetRivalId(rivalId)
+    if (!selected || !instantRivalPlay) return
+    // Guante / Negligencia / Donación: al elegir rival se juega al instante
+    play(selected, rivalId)
   }
 
   function clickCard(card: EpiCard) {
@@ -400,6 +484,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
       if (card.color && card.color !== 'wild' && epiHasColor(epi.myBody, card.color)) {
         setSelectedId(card.id)
         setSwapSource(null)
+        setTargetRivalId(null)
         return
       }
       play(card)
@@ -407,35 +492,62 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     }
     if (
       card.kind === 'treatment' &&
-      (card.treatment === 'glove' || card.treatment === 'negligence' || card.treatment === 'donation')
+      (card.treatment === 'glove' ||
+        card.treatment === 'negligence' ||
+        card.treatment === 'donation')
     ) {
-      play(card)
+      if (!isTrio && singleOpp) {
+        play(card, singleOpp.id)
+        return
+      }
+      setSelectedId(card.id)
+      setSwapSource(null)
+      setTargetRivalId(null)
       return
     }
     setSelectedId(card.id)
     setSwapSource(null)
+    setTargetRivalId(isTrio ? null : singleOpp?.id ?? null)
   }
 
-  function clickSlot(side: 'mine' | 'opponent', index: number) {
+  function clickSlot(side: 'mine' | 'opponent', index: number, ownerId: string) {
     if (!myTurn || !epi || !selected) return
     if (selected.kind === 'treatment' && selected.treatment === 'swap') {
       if (side === 'mine') {
         if (epi.myBody[index]) setSwapSource(index)
         return
       }
-      if (swapSource !== null && opponent) {
+      // En 3P el slot del rival también fija el objetivo
+      const rivalId = isTrio ? ownerId : singleOpp?.id ?? null
+      if (swapSource !== null && rivalId) {
         const mine = epi.myBody[swapSource]
-        const theirs = epi.opponentBody[index]
+        const theirs = opponents.find((o) => o.id === rivalId)?.body[index] ?? null
         if (mine && theirs && mine.color === theirs.color) {
-          play(selected, opponent.id, index, swapSource)
+          play(selected, rivalId, index, swapSource)
         }
       }
       return
     }
     const needs = epiNeedsSlot(selected)
     if (needs === 'mine' && side === 'mine') play(selected, myId, index)
-    if (needs === 'opponent' && side === 'opponent' && opponent) play(selected, opponent.id, index)
+    if (needs === 'opponent' && side === 'opponent') {
+      const rivalId = isTrio ? ownerId : singleOpp?.id ?? null
+      if (!rivalId) return
+      if (!epiCanHitSlot(selected, opponents.find((o) => o.id === rivalId)?.body[index] ?? null, 'opponent')) {
+        return
+      }
+      play(selected, rivalId, index)
+    }
   }
+
+  const scoreParts = [
+    `Tú ${epi?.scores[myId] ?? 0}`,
+    ...opponents.map((o) => {
+      const name = playersById.get(o.id)?.name ?? 'Rival'
+      return `${name} ${epi?.scores[o.id] ?? 0}`
+    }),
+    `Mazo ${epi?.drawCount ?? 0}`,
+  ]
 
   return (
     <div className="mini-game epi-theme">
@@ -476,33 +588,59 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
       />
 
       {!epi ? (
-        <div className="epi-wrap"><p className="mini-play-note">Preparando el brote…</p></div>
+        <div className="epi-wrap">
+          <p className="mini-play-note">Preparando el brote…</p>
+        </div>
       ) : (
-        <main className="epi-wrap">
-          <BodyBoard
-            title={opponent?.name ?? 'Rival'}
-            color={opponent?.color}
-            body={epi.opponentBody}
-            side="opponent"
-            selectedCard={selected}
-            swapSource={swapSource}
-            swapSourceColor={
-              swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null
-            }
-            eventSeq={eventSeq}
-            eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
-            eventIndex={epi.lastEvent?.targetIndex ?? null}
-            ownerId={opponent?.id ?? ''}
-            onSlot={clickSlot}
-          />
-
-          <div className="epi-opponent-hand" aria-label={`Cartas del rival: ${epi.opponentCount}`}>
-            {Array.from({ length: epi.opponentCount }).map((_, i) => (
-              <span key={i} className="epi-mini-back" style={{ '--i': i } as React.CSSProperties} aria-hidden>
-                <img src={EPI_CARD_BACK_IMAGE} alt="" draggable={false} />
-              </span>
-            ))}
-            <span className="epi-opp-count">{opponent?.name ?? 'Rival'} · {epi.opponentCount} cartas</span>
+        <main className={`epi-wrap ${isTrio ? 'is-trio' : ''}`}>
+          <div className={`epi-rivals-row ${isTrio ? 'is-duo' : 'is-solo'}`}>
+            {opponents.map((opp) => {
+              const info = playersById.get(opp.id)
+              const targeting = Boolean(myTurn && needsRival && isTrio)
+              return (
+                <div key={opp.id} className="epi-rival-col">
+                  <BodyBoard
+                    title={info?.name ?? 'Rival'}
+                    color={info?.color}
+                    body={opp.body}
+                    side="opponent"
+                    compact={isTrio}
+                    targetable={targeting}
+                    focused={targeting && targetRivalId === opp.id}
+                    acceptSlots={!needsRival || !isTrio || Boolean(selected)}
+                    selectedCard={selected}
+                    swapSource={swapSource}
+                    swapSourceColor={
+                      swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null
+                    }
+                    eventSeq={eventSeq}
+                    eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
+                    eventIndex={epi.lastEvent?.targetIndex ?? null}
+                    ownerId={opp.id}
+                    onFocus={() => focusRival(opp.id)}
+                    onSlot={clickSlot}
+                  />
+                  <div
+                    className="epi-opponent-hand"
+                    aria-label={`Cartas de ${info?.name ?? 'rival'}: ${opp.handCount}`}
+                  >
+                    {Array.from({ length: Math.min(opp.handCount, 8) }).map((_, i) => (
+                      <span
+                        key={i}
+                        className="epi-mini-back"
+                        style={{ '--i': i } as React.CSSProperties}
+                        aria-hidden
+                      >
+                        <img src={EPI_CARD_BACK_IMAGE} alt="" draggable={false} />
+                      </span>
+                    ))}
+                    <span className="epi-opp-count">
+                      {info?.name ?? 'Rival'} · {opp.handCount}
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
           </div>
 
           <section className="epi-center" aria-live="polite">
@@ -519,15 +657,14 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                     <EpiCardView card={epi.discardTop} compact />
                   </div>
                 ) : (
-                  <span className="epi-deck-card is-empty" aria-hidden>·</span>
+                  <span className="epi-deck-card is-empty" aria-hidden>
+                    ·
+                  </span>
                 )}
                 <span>Descarte</span>
               </div>
             </div>
-            <p className="epi-scoreline">
-              Tú {epi.scores[myId] ?? 0} · {opponent?.name ?? 'Rival'}{' '}
-              {opponent ? (epi.scores[opponent.id] ?? 0) : 0} · Mazo {epi.drawCount}
-            </p>
+            <p className="epi-scoreline">{scoreParts.join(' · ')}</p>
             <div className="epi-action-slot">
               <MiniReactFloat reaction={reaction} />
               <p className="epi-action">{epi.lastAction ?? 'Que empiece el brote.'}</p>
@@ -536,7 +673,11 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             {finished && (
               <div className="epi-finish">
                 <strong>{iWon ? '🏆 ¡Ganaste!' : '🦠 Fin del brote'}</strong>
-                <span>{iWon ? 'Tu cuerpo quedó completo y sano.' : 'El otro cuerpo se completó primero.'}</span>
+                <span>
+                  {iWon
+                    ? 'Tu cuerpo quedó completo y sano.'
+                    : `${winner?.name ?? 'Otro jugador'} completó su cuerpo primero.`}
+                </span>
                 <button type="button" className="primary" onClick={() => socket.emit('epiRematch')}>
                   Revancha
                 </button>
@@ -551,9 +692,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             side="mine"
             selectedCard={selected}
             swapSource={swapSource}
-            swapSourceColor={
-              swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null
-            }
+            swapSourceColor={swapSource !== null ? epi.myBody[swapSource]?.color ?? null : null}
             eventSeq={eventSeq}
             eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
             eventIndex={epi.lastEvent?.targetIndex ?? null}
@@ -598,6 +737,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                       onClick={() => {
                         setSelectedId(null)
                         setSwapSource(null)
+                        setTargetRivalId(null)
                         setDiscardIds([])
                         setDiscardMode(true)
                       }}
@@ -673,8 +813,18 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
       {epi && <MiniReactDock socket={socket} />}
 
       {cardsOpen && (
-        <div className="epi-rules epi-instructions" role="dialog" aria-modal="true" aria-labelledby="epi-cards-title">
-          <button type="button" className="epi-rules-backdrop" aria-label="Cerrar" onClick={() => setCardsOpen(false)} />
+        <div
+          className="epi-rules epi-instructions"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="epi-cards-title"
+        >
+          <button
+            type="button"
+            className="epi-rules-backdrop"
+            aria-label="Cerrar"
+            onClick={() => setCardsOpen(false)}
+          />
           <div className="epi-rules-panel epi-instructions-panel">
             <div className="epi-rules-top">
               <h2 id="epi-cards-title">Cartas del juego</h2>
@@ -715,7 +865,12 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
 
       {rulesOpen && (
         <div className="epi-rules" role="dialog" aria-modal="true" aria-labelledby="epi-rules-title">
-          <button type="button" className="epi-rules-backdrop" aria-label="Cerrar" onClick={() => setRulesOpen(false)} />
+          <button
+            type="button"
+            className="epi-rules-backdrop"
+            aria-label="Cerrar"
+            onClick={() => setRulesOpen(false)}
+          />
           <div className="epi-rules-panel">
             <div className="epi-rules-top">
               <h2 id="epi-rules-title">Cómo jugar ¡Epidemia!</h2>
@@ -730,11 +885,26 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             </div>
             <div className="epi-rules-scroll">
               <ol>
-                <li>En tu turno juegas <strong>una carta</strong>, o descartas todas las que quieras y robas hasta tener <strong>5</strong> (solo puedes realizar una acción por turno).</li>
-                <li>Completa tu cuerpo con <strong>Corazón, Cerebro, Pulmones y Hueso</strong>, todos sanos.</li>
-                <li>Los <strong>virus</strong> infectan órganos rivales; un segundo virus sobre el mismo órgano lo destruye.</li>
-                <li>Las <strong>medicinas</strong> curan; si el órgano ya está sano, le dan escudo. Dos escudos = inmune.</li>
-                <li>Si un órgano protegido recibe un virus, pierde un escudo antes de infectarse.</li>
+                <li>
+                  De <strong>2 a 3 jugadores</strong>. Gana quien complete primero los 4 órganos
+                  sanos.
+                </li>
+                <li>
+                  En tu turno juegas <strong>una carta</strong>, o descartas todas las que quieras y
+                  robas hasta tener <strong>5</strong> (solo una acción por turno).
+                </li>
+                <li>
+                  Completa tu cuerpo con <strong>Corazón, Cerebro, Pulmones y Hueso</strong>, todos
+                  sanos.
+                </li>
+                <li>
+                  Los <strong>virus</strong> y tratamientos ofensivos afectan a{' '}
+                  <strong>un rival</strong>; con 3 jugadores eliges a quién.
+                </li>
+                <li>
+                  Las <strong>medicinas</strong> curan; si el órgano ya está sano, le dan escudo. Dos
+                  escudos = inmune.
+                </li>
               </ol>
             </div>
           </div>

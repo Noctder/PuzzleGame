@@ -70,8 +70,8 @@ export const GAMES: GameInfo[] = [
   {
     id: 'epidemia',
     title: '¡Epidemia!',
-    blurb: 'Completa tu cuerpo con órganos sanos mientras infectas el cuerpo rival.',
-    tag: 'Cartas · versus',
+    blurb: 'Completa tu cuerpo con órganos sanos mientras infectas a los rivales. De 2 a 3 jugadores.',
+    tag: 'Cartas · 2–3',
     ready: true,
     accent: 'accent-epidemia',
     banner: '/hub/epidemia.jpg',

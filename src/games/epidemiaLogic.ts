@@ -31,8 +31,16 @@ export type EpiEvent = {
   effect: string
 } | null
 
+export type EpiOpponentView = {
+  id: string
+  handCount: number
+  body: EpiBody
+}
+
 export type EpiState = {
   phase: 'playing' | 'finished'
+  /** Orden de asiento (ciclo de turnos) */
+  seatOrder: string[]
   hands: Record<string, EpiCard[]>
   bodies: Record<string, EpiBody>
   drawPile: EpiCard[]
@@ -48,9 +56,9 @@ export type EpiState = {
 export type EpiPublicState = {
   phase: EpiState['phase']
   myHand: EpiCard[]
-  opponentCount: number
   myBody: EpiBody
-  opponentBody: EpiBody
+  /** Rivales en orden de asiento (excluye al viewer) */
+  opponents: EpiOpponentView[]
   drawCount: number
   discardTop: EpiCard | null
   turnPlayerId: string | null
@@ -58,6 +66,21 @@ export type EpiPublicState = {
   scores: Record<string, number>
   lastAction: string | null
   lastEvent: EpiEvent
+}
+
+/** ¿La carta ofensiva necesita elegir a un rival? */
+export function epiNeedsRivalTarget(card: EpiCard): boolean {
+  if (card.kind === 'virus') return true
+  if (card.kind === 'treatment') {
+    return (
+      card.treatment === 'steal' ||
+      card.treatment === 'swap' ||
+      card.treatment === 'glove' ||
+      card.treatment === 'negligence' ||
+      card.treatment === 'donation'
+    )
+  }
+  return false
 }
 
 export const EPI_COLORS: EpiColor[] = ['red', 'blue', 'green', 'yellow']
@@ -84,20 +107,28 @@ export const EPI_REMEDY_NAMES: Record<EpiColor, string> = {
 }
 
 export const EPI_TREATMENT_META: Record<EpiTreatment, { name: string; icon: string; hint: string }> = {
-  steal: { name: 'Ladrón', icon: '🥷', hint: 'Roba un órgano sano no inmune si te falta ese color.' },
+  steal: { name: 'Ladrón', icon: '🥷', hint: 'Roba un órgano sano no inmune de un rival si te falta ese color.' },
   swap: {
     name: 'Trasplante',
     icon: '🔀',
-    hint: 'Intercambia uno de tus órganos por el mismo órgano del rival (mismo color), con su estado de heridas o escudos.',
+    hint: 'Intercambia uno de tus órganos por el mismo órgano de un rival (mismo color), con su estado de heridas o escudos.',
   },
-  glove: { name: 'Guante', icon: '🧤', hint: 'Descarta toda la mano del rival y le obliga a sacar solo 3 cartas.' },
+  glove: {
+    name: 'Guante',
+    icon: '🧤',
+    hint: 'Descarta toda la mano de un rival y le obliga a sacar solo 3 cartas.',
+  },
   negligence: {
     name: 'Negligencia',
     icon: '😱',
     hint:
-      'Pasa al rival las heridas de órganos que él también tenga. Si ese órgano ya tenía un virus, se destruye; si tiene un escudo, lo rompe. Las que no pueda recibir se quedan en tu cuerpo.',
+      'Pasa a un rival las heridas de órganos que él también tenga. Si ese órgano ya tenía un virus, se destruye; si tiene un escudo, lo rompe. Las que no pueda recibir se quedan en tu cuerpo.',
   },
-  donation: { name: 'Donación', icon: '❤️', hint: 'Intercambia tu cuerpo completo con el del rival, tal como estén ambos.' },
+  donation: {
+    name: 'Donación',
+    icon: '❤️',
+    hint: 'Intercambia tu cuerpo completo con el de un rival, tal como estén ambos.',
+  },
 }
 
 export function epiCardTitle(card: EpiCard): string {
@@ -118,14 +149,14 @@ export function epiCardTitle(card: EpiCard): string {
 export function epiCardSubtitle(card: EpiCard): string {
   if (card.kind === 'treatment' && card.treatment) return EPI_TREATMENT_META[card.treatment].hint
   if (card.color === 'wild') {
-    if (card.kind === 'virus') return 'Puede herir cualquier órgano'
+    if (card.kind === 'virus') return 'Puede herir cualquier órgano de un rival'
     if (card.kind === 'medicine') return 'Puede curar cualquier órgano'
     return 'Puede sustituir cualquier órgano que te falte'
   }
   if (!card.color) return 'Carta especial'
   const organ = EPI_ORGAN_META[card.color]
   if (card.kind === 'organ') return 'Colócalo en tu cuerpo'
-  if (card.kind === 'virus') return `Pone en peligro: ${organ.name}`
+  if (card.kind === 'virus') return `Pone en peligro el ${organ.name} de un rival`
   return `Remedio para: ${organ.name}`
 }
 

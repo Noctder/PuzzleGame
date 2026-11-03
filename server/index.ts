@@ -766,7 +766,9 @@ io.on('connection', (socket) => {
         kind === 'uno' &&
         (payload.maxPlayers === 2 || payload.maxPlayers === 3 || payload.maxPlayers === 4)
           ? payload.maxPlayers
-          : 2
+          : kind === 'epidemia' && (payload.maxPlayers === 2 || payload.maxPlayers === 3)
+            ? payload.maxPlayers
+            : 2
       const room: MiniRoom = {
         roomId: id,
         kind,

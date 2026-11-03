@@ -14,14 +14,36 @@ import {
   type EpiState,
 } from '../src/games/epidemiaLogic'
 
-function otherId(state: EpiState, playerId: string): string | null {
-  return Object.keys(state.hands).find((id) => id !== playerId) ?? null
+function seats(state: EpiState): string[] {
+  if (state.seatOrder?.length) return state.seatOrder
+  return Object.keys(state.hands)
+}
+
+function nextSeat(state: EpiState, fromId: string): string | null {
+  const order = seats(state)
+  if (order.length === 0) return null
+  let idx = order.indexOf(fromId)
+  if (idx < 0) idx = 0
+  return order[(idx + 1) % order.length] ?? null
+}
+
+function resolveTarget(
+  state: EpiState,
+  playerId: string,
+  targetPlayerId: string | undefined,
+): string | null {
+  const order = seats(state).filter((id) => id !== playerId)
+  if (order.length === 0) return null
+  if (order.length === 1) return order[0]!
+  if (targetPlayerId && order.includes(targetPlayerId)) return targetPlayerId
+  return null
 }
 
 function deal(players: PlayerInfo[], scores: Record<string, number>): EpiState {
   const deck = shuffleEpi(buildEpiDeck())
   const hands: Record<string, EpiCard[]> = {}
   const bodies: Record<string, EpiBody> = {}
+  const seatOrder = players.map((p) => p.id)
   for (const p of players) {
     hands[p.id] = deck.splice(0, 5)
     bodies[p.id] = emptyEpiBody()
@@ -31,7 +53,8 @@ function deal(players: PlayerInfo[], scores: Record<string, number>): EpiState {
       ? players[Math.floor(Math.random() * players.length)]!.id
       : null
   return {
-    phase: players.length === 2 ? 'playing' : 'playing',
+    phase: 'playing',
+    seatOrder,
     hands,
     bodies,
     drawPile: deck,
@@ -39,7 +62,12 @@ function deal(players: PlayerInfo[], scores: Record<string, number>): EpiState {
     turnPlayerId: first,
     winnerId: null,
     scores: { ...scores },
-    lastAction: players.length === 2 ? 'Completa tu cuerpo antes que tu rival.' : null,
+    lastAction:
+      players.length >= 3
+        ? 'Completa tu cuerpo antes que los demás.'
+        : players.length === 2
+          ? 'Completa tu cuerpo antes que tu rival.'
+          : null,
     lastEvent: null,
     eventSeq: 0,
   }
@@ -51,12 +79,14 @@ export function emptyEpidemia(players: PlayerInfo[]): EpiState {
   if (players.length < 2) {
     const hands: Record<string, EpiCard[]> = {}
     const bodies: Record<string, EpiBody> = {}
+    const seatOrder = players.map((p) => p.id)
     for (const p of players) {
       hands[p.id] = []
       bodies[p.id] = emptyEpiBody()
     }
     return {
       phase: 'playing',
+      seatOrder,
       hands,
       bodies,
       drawPile: [],
@@ -77,15 +107,18 @@ export function rematchEpidemia(state: EpiState, players: PlayerInfo[]): EpiStat
 }
 
 export function publicEpidemia(state: EpiState, viewerId: string): EpiPublicState {
-  const oppId = Object.keys(state.hands).find((id) => id !== viewerId)
+  const opponents = seats(state)
+    .filter((id) => id !== viewerId)
+    .map((id) => ({
+      id,
+      handCount: state.hands[id]?.length ?? 0,
+      body: (state.bodies[id] ?? emptyEpiBody()).map((s) => (s ? { ...s } : null)),
+    }))
   return {
     phase: state.phase,
     myHand: [...(state.hands[viewerId] ?? [])],
-    opponentCount: oppId ? (state.hands[oppId]?.length ?? 0) : 0,
     myBody: (state.bodies[viewerId] ?? emptyEpiBody()).map((s) => (s ? { ...s } : null)),
-    opponentBody: (oppId ? (state.bodies[oppId] ?? emptyEpiBody()) : emptyEpiBody()).map((s) =>
-      s ? { ...s } : null,
-    ),
+    opponents,
     drawCount: state.drawPile.length,
     discardTop: state.discardPile[state.discardPile.length - 1] ?? null,
     turnPlayerId: state.turnPlayerId,
@@ -145,8 +178,8 @@ function finishTurn(
   }
 
   drawCards(state, playerId, drawCount)
-  const opp = otherId(state, playerId)
-  if (opp) state.turnPlayerId = opp
+  const next = nextSeat(state, playerId)
+  if (next) state.turnPlayerId = next
   return true
 }
 
@@ -175,11 +208,22 @@ export function applyEpiPlay(
   const hand = state.hands[playerId]
   const card = hand?.find((c) => c.id === cardId)
   if (!hand || !card) return false
-  const oppId = otherId(state, playerId)
-  if (!oppId) return false
   const myBody = state.bodies[playerId]
-  const oppBody = state.bodies[oppId]
-  if (!myBody || !oppBody) return false
+  if (!myBody) return false
+
+  const needsRival =
+    card.kind === 'virus' ||
+    (card.kind === 'treatment' &&
+      (card.treatment === 'steal' ||
+        card.treatment === 'swap' ||
+        card.treatment === 'glove' ||
+        card.treatment === 'negligence' ||
+        card.treatment === 'donation'))
+
+  const oppId = needsRival ? resolveTarget(state, playerId, targetPlayerId) : null
+  if (needsRival && !oppId) return false
+  const oppBody = oppId ? state.bodies[oppId] : null
+  if (needsRival && !oppBody) return false
 
   // Validaciones con copias lógicas antes de mutar
   if (card.kind === 'organ') {
@@ -191,32 +235,32 @@ export function applyEpiPlay(
     if (targetPlayerId !== playerId || !validIndex(targetIndex)) return false
     if (!epiCanHitSlot(card, myBody[targetIndex] ?? null, 'mine')) return false
   } else if (card.kind === 'virus') {
-    if (targetPlayerId !== oppId || !validIndex(targetIndex)) return false
-    if (!epiCanHitSlot(card, oppBody[targetIndex] ?? null, 'opponent')) return false
+    // En 2P el cliente puede omitir target; resolveTarget ya fijó oppId
+    if (targetPlayerId && targetPlayerId !== oppId) return false
+    if (!validIndex(targetIndex)) return false
+    if (!epiCanHitSlot(card, oppBody![targetIndex] ?? null, 'opponent')) return false
   } else if (card.kind === 'treatment') {
+    if (targetPlayerId && targetPlayerId !== oppId) return false
     if (card.treatment === 'glove') {
-      // sin objetivo: descarta toda la mano rival y le deja solo 3 cartas nuevas
+      // sin slot: solo necesita rival resuelto
     } else if (card.treatment === 'negligence') {
-      // Solo se puede jugar si al menos una herida puede pasarse a un órgano rival del mismo color que no sea inmune
       const canTransfer = myBody.some(
         (s) =>
           s?.infected &&
-          oppBody.some((t) => t?.color === s.color && t.shields < 2),
+          oppBody!.some((t) => t?.color === s.color && t.shields < 2),
       )
       if (!canTransfer) return false
     } else if (card.treatment === 'donation') {
-      // Intercambio completo de cuerpos: solo tiene sentido si al menos uno de los dos tiene órganos
-      if (!myBody.some((s) => s) && !oppBody.some((s) => s)) return false
+      if (!myBody.some((s) => s) && !oppBody!.some((s) => s)) return false
     } else if (card.treatment === 'steal') {
-      if (targetPlayerId !== oppId || !validIndex(targetIndex)) return false
-      const slot = oppBody[targetIndex] ?? null
+      if (!validIndex(targetIndex)) return false
+      const slot = oppBody![targetIndex] ?? null
       if (!epiCanHitSlot(card, slot, 'opponent') || !slot) return false
       if (epiHasColor(myBody, slot.color) || !myBody.some((s) => s === null)) return false
     } else if (card.treatment === 'swap') {
-      if (targetPlayerId !== oppId || !validIndex(targetIndex) || !validIndex(sourceIndex)) return false
+      if (!validIndex(targetIndex) || !validIndex(sourceIndex)) return false
       const mine = myBody[sourceIndex] ?? null
-      const theirs = oppBody[targetIndex] ?? null
-      // Solo se puede trasplantar el mismo órgano (mismo color)
+      const theirs = oppBody![targetIndex] ?? null
       if (!mine || !theirs || mine.color !== theirs.color) return false
     } else {
       return false
@@ -263,12 +307,11 @@ export function applyEpiPlay(
     }
     eventTarget = playerId
     eventIndex = targetIndex
-  } else if (played.kind === 'virus' && validIndex(targetIndex)) {
+  } else if (played.kind === 'virus' && oppId && oppBody && validIndex(targetIndex)) {
     const slot = oppBody[targetIndex]!
     eventTarget = oppId
     eventIndex = targetIndex
     if (slot.infected) {
-      // Recién al destruirse, el órgano deja el cuerpo y pasa al descarte
       state.discardPile.push({
         id: `${played.id}-destroyed-${slot.color}`,
         kind: 'organ',
@@ -286,7 +329,7 @@ export function applyEpiPlay(
       effect = 'infect'
       action = 'Infectó un órgano rival'
     }
-  } else if (played.kind === 'treatment' && played.treatment === 'glove') {
+  } else if (played.kind === 'treatment' && played.treatment === 'glove' && oppId) {
     const rivalHand = state.hands[oppId] ?? []
     state.discardPile.push(...rivalHand)
     state.hands[oppId] = []
@@ -294,16 +337,13 @@ export function applyEpiPlay(
     effect = 'glove'
     eventTarget = oppId
     action = 'Guante: descartó la mano rival y sacó 3 cartas'
-  } else if (played.kind === 'treatment' && played.treatment === 'negligence') {
-    // Cada herida solo se quita si el rival tiene ese mismo órgano y puede recibirla;
-    // si no lo tiene o es inmune (2 escudos), la herida se queda en el cuerpo propio.
-    // Si el órgano rival ya estaba infectado, un segundo virus lo destruye (igual que jugar virus).
+  } else if (played.kind === 'treatment' && played.treatment === 'negligence' && oppId && oppBody) {
     let destroyed = 0
     for (const slot of myBody) {
       if (!slot?.infected) continue
-      const targetIndex = oppBody.findIndex((s) => s?.color === slot.color)
-      if (targetIndex < 0) continue
-      const target = oppBody[targetIndex]!
+      const tIndex = oppBody.findIndex((s) => s?.color === slot.color)
+      if (tIndex < 0) continue
+      const target = oppBody[tIndex]!
       if (target.shields >= 2) continue
       slot.infected = false
       if (target.infected) {
@@ -312,7 +352,7 @@ export function applyEpiPlay(
           kind: 'organ',
           color: target.color,
         })
-        oppBody[targetIndex] = null
+        oppBody[tIndex] = null
         destroyed += 1
       } else if (target.shields === 1) {
         target.shields = 0
@@ -326,15 +366,20 @@ export function applyEpiPlay(
       destroyed > 0
         ? `Negligencia: pasó heridas y destruyó ${destroyed} órgano${destroyed === 1 ? '' : 's'} del rival`
         : 'Negligencia: pasó al rival solo las heridas que pudo recibir'
-  } else if (played.kind === 'treatment' && played.treatment === 'donation') {
-    // Se intercambia el cuerpo completo: órganos, heridas y escudos cambian de dueño tal cual están
+  } else if (played.kind === 'treatment' && played.treatment === 'donation' && oppId) {
     const myOldBody = state.bodies[playerId]!
     state.bodies[playerId] = state.bodies[oppId]!
     state.bodies[oppId] = myOldBody
     effect = 'donation'
     eventTarget = oppId
     action = 'Donación: intercambió su cuerpo completo con el rival'
-  } else if (played.kind === 'treatment' && played.treatment === 'steal' && validIndex(targetIndex)) {
+  } else if (
+    played.kind === 'treatment' &&
+    played.treatment === 'steal' &&
+    oppId &&
+    oppBody &&
+    validIndex(targetIndex)
+  ) {
     const slot = oppBody[targetIndex]!
     const idx = myBody.findIndex((s) => s === null)
     myBody[idx] = { ...slot }
@@ -346,6 +391,8 @@ export function applyEpiPlay(
   } else if (
     played.kind === 'treatment' &&
     played.treatment === 'swap' &&
+    oppId &&
+    oppBody &&
     validIndex(targetIndex) &&
     validIndex(sourceIndex)
   ) {
@@ -372,7 +419,6 @@ export function applyEpiDiscard(
   if (ids.length === 0) return false
   const hand = state.hands[playerId]
   if (!hand) return false
-  // Validar primero que todas las cartas elegidas estén en la mano
   if (!ids.every((id) => hand.some((c) => c.id === id))) return false
   const discarded: EpiCard[] = []
   for (const id of ids) {
@@ -395,9 +441,8 @@ export function applyEpiDiscard(
     discarded.length === 1
       ? `Descartó ${epiCardTitle(last)}`
       : `Descartó ${discarded.length} cartas`
-  // Al terminar el turno roba hasta volver a tener 5 cartas en la mano
   drawCards(state, playerId, Math.max(0, 5 - (state.hands[playerId]?.length ?? 0)))
-  const opp = otherId(state, playerId)
-  if (opp) state.turnPlayerId = opp
+  const next = nextSeat(state, playerId)
+  if (next) state.turnPlayerId = next
   return true
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BrandShell } from '../components/BrandShell'
 import type { AppSocket } from '../socket'
 import type { AhMode } from './ahorcadoLogic'
-import { getStablePlayerId } from './playerId'
+import { clearMiniSession, getStablePlayerId } from './playerId'
 import type { MiniKind, MiniRoomSnapshot } from './minitypes'
 
 type Props = {
@@ -61,6 +61,7 @@ export function MiniLobby({
           setError(result.error)
           return
         }
+        clearMiniSession()
         onJoined(result.room, name)
       },
     )

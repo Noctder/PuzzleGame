@@ -750,40 +750,8 @@ io.on('connection', (socket) => {
       const playerId = (payload.playerId || socket.id).trim().slice(0, 64)
       const playerName = payload.playerName.trim().slice(0, 20)
 
-      // Si ya tiene sala del mismo juego (p. ej. reconexión), reutilizar el código
-      const existing = findMiniRoomByPlayer(playerId, kind)
-      if (existing) {
-        leaveOtherMiniRooms(playerId, existing.roomId)
-        // Recuperar asiento vacío: si no, el cliente ve la vista/mano equivocada
-        if (existing.vacantSeat?.playerId === playerId) {
-          reclaimVacantSeat(existing, playerId, playerName)
-        }
-        bindMiniSocket(existing, socket.id, playerId, socket)
-        const me = existing.players.find((p) => p.id === playerId)
-        if (me) me.name = playerName
-        // Lobby: respetar el modo elegido al «crear» de nuevo (coop ↔ versus)
-        if (
-          kind === 'ahorcado' &&
-          !existing.started &&
-          (payload.ahMode === 'versus' || payload.ahMode === 'coop') &&
-          existing.ahFull?.mode !== payload.ahMode
-        ) {
-          Object.assign(
-            existing,
-            initKindState(kind, existing.players, {
-              ahMode: payload.ahMode,
-              ahPrev: existing.ahFull,
-            }),
-          )
-        }
-        currentRoomId = existing.roomId
-        currentPlayerId = playerId
-        inMini = true
-        ack({ ok: true, room: publicMini(existing, playerId) })
-        emitMiniRoom(existing)
-        return
-      }
-
+      // Siempre sala nueva. Si tenía otra (p. ej. aparcada al salir al menú),
+      // la abandona: «Regresar a la sala» queda solo en Unirme, no al crear.
       leaveOtherMiniRooms(playerId)
       const id = uniqueRoomCode()
       const player: PlayerInfo = {

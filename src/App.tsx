@@ -89,8 +89,8 @@ export default function App() {
   }, [connected, everOnline])
 
   function backToMenu() {
-    // Salida voluntaria: abandono real en el server.
-    // «Regresar» en el menú solo aplica tras desconexión (sigue en el roster).
+    // Salida voluntaria. Si la partida ya empezó, el server puede aparcar
+    // (para «Regresar a la sala» en Unirme). Crear siempre abre código nuevo.
     socket.emit('leaveMiniRoom')
     setGame(null)
     setBoot(null)

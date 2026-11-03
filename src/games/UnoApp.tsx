@@ -562,20 +562,22 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
     )
   }
 
-  const maxPlayers = room.maxPlayers ?? 2
-  const waiting = room.players.length < maxPlayers && !room.started
-  const uno = room.uno
+  // Const local: TS no estrecha `room` (estado) dentro de funciones anidadas
+  const live = room
+  const maxPlayers = live.maxPlayers ?? 2
+  const waiting = live.players.length < maxPlayers && !live.started
+  const uno = live.uno
   const myId = getStablePlayerId()
   const rules: UnoHouseRules = { ...DEFAULT_UNO_RULES, ...(uno?.rules ?? {}) }
   const pendingDraw = uno?.pendingDraw ?? 0
 
   if (waiting) {
-    const need = maxPlayers - room.players.length
-    const names = room.players.map((p) => p.name).join(', ')
+    const need = maxPlayers - live.players.length
+    const names = live.players.map((p) => p.name).join(', ')
     return (
       <WaitingRoom
-        roomId={room.roomId}
-        title={`Esperando jugadores (${room.players.length}/${maxPlayers})`}
+        roomId={live.roomId}
+        title={`Esperando jugadores (${live.players.length}/${maxPlayers})`}
         onBack={onBack}
         hint={
           need <= 0
@@ -883,13 +885,13 @@ export function UnoApp({ socket, connected, onBack, initialRoom, initialPlayerNa
   // Usar `busy` (estado) en render; `playSeqActive` solo en handlers/efectos
   const showComboDock = rules.insane && combo.length > 0 && myTurn && !busy
   const hideHint = showComboDock || busy || flyingOut.size > 0
-  const isHost = room.hostId === myId
+  const isHost = live.hostId === myId
 
   function renderOppSeat(
     opp: { id: string; count: number },
     opts?: { seatClass?: string; maxBacks?: number },
   ) {
-    const name = room.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
+    const name = live.players.find((p) => p.id === opp.id)?.name ?? 'Rival'
     const score = uno?.scores[opp.id] ?? 0
     const isTurn = uno?.turnPlayerId === opp.id
     const maxBacks = opts?.maxBacks ?? 8

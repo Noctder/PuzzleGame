@@ -119,7 +119,7 @@ for (const n of [2, 3, 4] as const) {
   assert.deepEqual(validateEmpState(state), [])
 }
 
-// Robo sin protección: el paquete cambia de dueño
+// Robo sin protección: se resuelve al instante (sin ventana / sin "Dejar pasar")
 {
   const state = emptyEmpaquetados(two)
   const attacker = state.turnPlayerId!
@@ -127,6 +127,10 @@ for (const n of [2, 3, 4] as const) {
   const robbery = EMP_ACTION_IDS.find((id) => cardDef(id).kind === 'robbery')!
   const pkg = EMP_PACKAGE_IDS[1]!
   forceCardInHand(state, attacker, robbery)
+  // Quitar protecciones del defensor para forzar auto-pass
+  state.hands[defender] = (state.hands[defender] ?? []).filter(
+    (id) => cardDef(id).kind !== 'protection',
+  )
   for (const id of state.seatOrder) state.pendingByPlayer[id] = null
   pullPackageToPending(state, defender, pkg)
   state.phase = 'playing'
@@ -135,8 +139,8 @@ for (const n of [2, 3, 4] as const) {
   state.lockRobberyUntilPlayerTurnId = null
   state.turnPlayerId = attacker
   assert.equal(applyEmpPlay(state, attacker, robbery, { targetPlayerId: defender }), true)
-  const win = state.pendingResolution!
-  assert.equal(applyEmpRespond(state, defender, win.id, 'pass'), true)
+  assert.equal(state.pendingResolution, null)
+  assert.equal(state.phase, 'playing')
   assert.equal(state.pendingByPlayer[attacker], pkg)
   assert.equal(state.pendingByPlayer[defender], null)
 }

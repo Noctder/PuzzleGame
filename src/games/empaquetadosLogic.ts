@@ -174,10 +174,10 @@ const EVENT_ROWS: ReadonlyArray<
 const REACTION_ROWS: ReadonlyArray<
   readonly [id: string, name: string, imageFile: string]
 > = [
-  ['reaction_01', 'Retén de Aduana', 'reaction_01_reten_de_aduana.png'],
-  ['reaction_02', 'Semáforo Rojo', 'reaction_02_semaforo_rojo.png'],
-  ['reaction_03', 'Tráfico Infernal', 'reaction_03_trafico_infernal.png'],
-  ['reaction_04', 'Inspección Sorpresa', 'reaction_04_inspeccion_sorpresa.png'],
+  ['reaction_01', 'Retén de Aduana', 'reaction_01_reten_de_aduana.jpg'],
+  ['reaction_02', 'Semáforo Rojo', 'reaction_02_semaforo_rojo.jpg'],
+  ['reaction_03', 'Tráfico Infernal', 'reaction_03_trafico_infernal.jpg'],
+  ['reaction_04', 'Inspección Sorpresa', 'reaction_04_inspeccion_sorpresa.jpg'],
 ]
 
 const TEXT_ROBBERY = 'Roba un paquete pendiente de otro jugador.'
@@ -198,7 +198,7 @@ function buildCatalog(): EmpCardDef[] {
       coins,
       effectId: 'deliver_next_turn',
       text: `Entrégalo al iniciar tu próximo turno y gana ${coins} ${coins === 1 ? 'moneda' : 'monedas'}.`,
-      image: `${ASSET_BASE}${id}.png`,
+      image: `${ASSET_BASE}${id}.jpg`,
     })
   }
   const simple = (
@@ -216,7 +216,7 @@ function buildCatalog(): EmpCardDef[] {
         coins: null,
         effectId,
         text,
-        image: `${ASSET_BASE}${id}.png`,
+        image: `${ASSET_BASE}${id}.jpg`,
       })
     }
   }
@@ -233,7 +233,7 @@ function buildCatalog(): EmpCardDef[] {
       coins: null,
       effectId,
       text,
-      image: `${ASSET_BASE}${id}.png`,
+      image: `${ASSET_BASE}${id}.jpg`,
     })
   }
   for (const [id, name, imageFile] of REACTION_ROWS) {
@@ -902,6 +902,31 @@ function playAttack(
   if (!pkgId) return false
 
   if (!spendToResolving(state, playerId, def.id)) return false
+  logEvent(state, {
+    actorId: playerId,
+    action: def.kind === 'robbery' ? 'play_robbery' : 'play_loss',
+    cardId: def.id,
+    targetIds: [targetId],
+    result: hasKindInHand(state, targetId, 'protection')
+      ? `${nm(state, playerId)} jugó ${def.name} contra ${nm(state, targetId)}. Esperando respuesta.`
+      : `${nm(state, playerId)} jugó ${def.name} contra ${nm(state, targetId)}.`,
+  })
+  // Sin Protección en mano: se aplica al instante (no mostrar "Dejar pasar")
+  if (!hasKindInHand(state, targetId, 'protection')) {
+    state.phase = 'awaiting_protection'
+    state.pendingResolution = {
+      id: newWindowId(state),
+      kind: 'protection',
+      actorPlayerId: playerId,
+      respondingPlayerId: targetId,
+      responderOrder: [targetId],
+      responderIndex: 0,
+      actionCardId: def.id,
+      targetPackageId: pkgId,
+      targetPlayerId: targetId,
+    }
+    return respondProtection(state, state.pendingResolution, 'pass')
+  }
   state.phase = 'awaiting_protection'
   state.pendingResolution = {
     id: newWindowId(state),
@@ -914,13 +939,6 @@ function playAttack(
     targetPackageId: pkgId,
     targetPlayerId: targetId,
   }
-  logEvent(state, {
-    actorId: playerId,
-    action: def.kind === 'robbery' ? 'play_robbery' : 'play_loss',
-    cardId: def.id,
-    targetIds: [targetId],
-    result: `${nm(state, playerId)} jugó ${def.name} contra ${nm(state, targetId)}. Esperando respuesta.`,
-  })
   return true
 }
 
@@ -947,18 +965,7 @@ function playExpress(
     resolveExpressDelivery(state, playerId, pkgId)
     return true
   }
-  state.phase = 'awaiting_reaction'
-  state.pendingResolution = {
-    id: newWindowId(state),
-    kind: 'quick_reaction',
-    actorPlayerId: playerId,
-    respondingPlayerId: responders[0]!,
-    responderOrder: responders,
-    responderIndex: 0,
-    actionCardId: def.id,
-    targetPackageId: pkgId,
-    targetPlayerId: null,
-  }
+  openExpressReactionWindow(state, playerId, def.id, pkgId, responders)
   return true
 }
 
@@ -1181,6 +1188,40 @@ function firstCardOfKind(
   return hand.find((id) => findDef(id)?.kind === kind) ?? null
 }
 
+function hasKindInHand(state: EmpState, playerId: string, kind: EmpCardKind): boolean {
+  return firstCardOfKind(state, playerId, kind) != null
+}
+
+/** Avanza la Exprés saltando rivales sin Reacción Rápida. */
+function openExpressReactionWindow(
+  state: EmpState,
+  actorId: string,
+  actionCardId: string,
+  pkgId: string,
+  responders: string[],
+): void {
+  let index = 0
+  while (index < responders.length && !hasKindInHand(state, responders[index]!, 'quick_reaction')) {
+    index++
+  }
+  if (index >= responders.length) {
+    resolveExpressDelivery(state, actorId, pkgId)
+    return
+  }
+  state.phase = 'awaiting_reaction'
+  state.pendingResolution = {
+    id: newWindowId(state),
+    kind: 'quick_reaction',
+    actorPlayerId: actorId,
+    respondingPlayerId: responders[index]!,
+    responderOrder: responders,
+    responderIndex: index,
+    actionCardId,
+    targetPackageId: pkgId,
+    targetPlayerId: null,
+  }
+}
+
 /**
  * Responde a la ventana activa (Protección o Reacción Rápida).
  * `windowId` debe coincidir con `pendingResolution.id`.
@@ -1294,8 +1335,14 @@ function respondReaction(
     return true
   }
 
-  // Dejar pasar: siguiente en orden de asientos o, si era el último, se entrega
-  const nextIndex = w.responderIndex + 1
+  // Dejar pasar: siguiente con Reacción Rápida, o entrega si nadie puede responder
+  let nextIndex = w.responderIndex + 1
+  while (
+    nextIndex < w.responderOrder.length &&
+    !hasKindInHand(state, w.responderOrder[nextIndex]!, 'quick_reaction')
+  ) {
+    nextIndex++
+  }
   if (nextIndex < w.responderOrder.length) {
     w.responderIndex = nextIndex
     w.respondingPlayerId = w.responderOrder[nextIndex]!
@@ -1337,8 +1384,11 @@ export function publicEmpaquetados(
   const w = state.pendingResolution
   let responseWindow: EmpPublicWindow | null = null
   if (w) {
-    const canRespond = seated && w.respondingPlayerId === viewerId
+    const isResponder = seated && w.respondingPlayerId === viewerId
     const usableKind: EmpCardKind = w.kind === 'protection' ? 'protection' : 'quick_reaction'
+    const usableCardIds = isResponder
+      ? myHand.filter((id) => findDef(id)?.kind === usableKind)
+      : []
     responseWindow = {
       id: w.id,
       kind: w.kind,
@@ -1347,10 +1397,9 @@ export function publicEmpaquetados(
       actionCardId: w.actionCardId,
       targetPackageId: w.targetPackageId,
       targetPlayerId: w.targetPlayerId,
-      canRespond,
-      usableCardIds: canRespond
-        ? myHand.filter((id) => findDef(id)?.kind === usableKind)
-        : [],
+      // Solo si realmente puede jugar una carta de respuesta
+      canRespond: isResponder && usableCardIds.length > 0,
+      usableCardIds,
     }
   }
 

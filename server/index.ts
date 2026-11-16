@@ -1475,7 +1475,18 @@ io.on('connection', (socket) => {
     const packageId = typeof payload?.packageId === 'string' ? payload.packageId : ''
     if (!packageId) return
     const me = room.players.find((p) => p.id === currentPlayerId)
-    if (!applyEmpTakePackage(room.empaquetadosFull, currentPlayerId, packageId, me?.name)) return
+    const ok = applyEmpTakePackage(room.empaquetadosFull, currentPlayerId, packageId, me?.name)
+    if (!ok) {
+      console.warn('[empaquetados] takePackage rejected', {
+        playerId: currentPlayerId,
+        packageId,
+        turn: room.empaquetadosFull.turnPlayerId,
+        phase: room.empaquetadosFull.phase,
+        pending: room.empaquetadosFull.pendingByPlayer[currentPlayerId] ?? null,
+        market: room.empaquetadosFull.packageMarketIds,
+      })
+      return
+    }
     emitMiniRoom(room)
   })
 
@@ -1540,16 +1551,26 @@ io.on('connection', (socket) => {
     const response = payload?.response === 'use' || payload?.response === 'pass' ? payload.response : null
     if (!windowId || !response) return
     const me = room.players.find((p) => p.id === currentPlayerId)
-    if (
-      !applyEmpRespond(
-        room.empaquetadosFull,
-        currentPlayerId,
+    const ok = applyEmpRespond(
+      room.empaquetadosFull,
+      currentPlayerId,
+      windowId,
+      response,
+      typeof payload?.cardId === 'string' ? payload.cardId : undefined,
+      me?.name,
+    )
+    if (!ok) {
+      const w = room.empaquetadosFull.pendingResolution
+      console.warn('[empaquetados] respond rejected', {
+        playerId: currentPlayerId,
         windowId,
         response,
-        typeof payload?.cardId === 'string' ? payload.cardId : undefined,
-        me?.name,
-      )
-    ) {
+        cardId: payload?.cardId,
+        phase: room.empaquetadosFull.phase,
+        pendingWindow: w
+          ? { id: w.id, kind: w.kind, responding: w.respondingPlayerId }
+          : null,
+      })
       return
     }
     emitMiniRoom(room)

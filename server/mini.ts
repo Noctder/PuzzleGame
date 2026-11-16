@@ -18,15 +18,17 @@ import type { EpiState } from '../src/games/epidemiaLogic'
 import type { BowlState } from '../src/games/bowlingLogic'
 import type { AhMode, AhState } from '../src/games/ahorcadoLogic'
 import type { AqState } from '../src/games/adivinaLogic'
+import type { EmpState } from '../src/games/empaquetadosLogic'
 import { emptyUno, publicUno } from './uno'
 import { emptyEpidemia, publicEpidemia } from './epidemia'
 import { emptyBowling, publicBowling } from './bowling'
 import { emptyAhorcado, publicAhorcado } from './ahorcado'
 import { emptyAdivina, publicAdivina } from './adivina'
+import { emptyEmpaquetados, publicEmpaquetados } from './empaquetados'
 
 export type MiniRoom = Omit<
   MiniRoomSnapshot,
-  'bn' | 'uno' | 'epi' | 'bowl' | 'ah' | 'aq' | 'waitingRejoin'
+  'bn' | 'uno' | 'epi' | 'bowl' | 'ah' | 'aq' | 'empaquetados' | 'waitingRejoin'
 > & {
   sockets: Map<string, string>
   /** Estado completo de batalla naval (con flotas ocultas) */
@@ -41,6 +43,8 @@ export type MiniRoom = Omit<
   ahFull?: AhState
   /** Adivina quién: secretos ocultos */
   aqFull?: AqState
+  /** Empaquetados: manos y mazos ocultos */
+  empaquetadosFull?: EmpState
   /**
    * Asiento de una partida ya empezada: el jugador salió (o se fue a otra sala)
    * pero el estado se conserva para que vuelva el mismo id.
@@ -154,6 +158,7 @@ export function initKindState(
       bowlFull: undefined,
       ahFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -166,6 +171,7 @@ export function initKindState(
       bowlFull: undefined,
       ahFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -178,6 +184,7 @@ export function initKindState(
       bowlFull: undefined,
       ahFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -190,6 +197,7 @@ export function initKindState(
       bowlFull: undefined,
       ahFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -202,6 +210,7 @@ export function initKindState(
       epiFull: undefined,
       ahFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -215,6 +224,7 @@ export function initKindState(
       epiFull: undefined,
       bowlFull: undefined,
       aqFull: undefined,
+      empaquetadosFull: undefined,
       wyr: undefined,
     }
   }
@@ -227,6 +237,20 @@ export function initKindState(
       epiFull: undefined,
       bowlFull: undefined,
       ahFull: undefined,
+      empaquetadosFull: undefined,
+      wyr: undefined,
+    }
+  }
+  if (kind === 'empaquetados') {
+    return {
+      empaquetadosFull: emptyEmpaquetados(players),
+      c4: undefined,
+      bnFull: undefined,
+      unoFull: undefined,
+      epiFull: undefined,
+      bowlFull: undefined,
+      ahFull: undefined,
+      aqFull: undefined,
       wyr: undefined,
     }
   }
@@ -239,6 +263,7 @@ export function initKindState(
     bowlFull: undefined,
     ahFull: undefined,
     aqFull: undefined,
+    empaquetadosFull: undefined,
   }
 }
 
@@ -482,7 +507,18 @@ export function applyBnFire(
 }
 
 export function publicBattleship(room: MiniRoom, viewerId: string): MiniRoomSnapshot {
-  const { sockets: _s, bnFull, vacantSeat: _v, ...rest } = room
+  const {
+    sockets: _s,
+    bnFull,
+    unoFull: _u,
+    epiFull: _e,
+    bowlFull: _o,
+    ahFull: _a,
+    aqFull: _q,
+    empaquetadosFull: _emp,
+    vacantSeat: _v,
+    ...rest
+  } = room
   const full = bnFull
   if (!full) {
     return { ...rest, bn: undefined }
@@ -557,6 +593,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull: _o,
       ahFull: _a,
       aqFull: _q,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room
@@ -570,6 +607,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull: _o,
       ahFull: _a,
       aqFull: _q,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room
@@ -583,6 +621,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull,
       ahFull: _a,
       aqFull: _q,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room
@@ -596,6 +635,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull: _o,
       ahFull,
       aqFull: _q,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room
@@ -609,10 +649,28 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull: _o,
       ahFull: _a,
       aqFull,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room
     snap = { ...rest, aq: publicAdivina(aqFull, viewerId) }
+  } else if (room.kind === 'empaquetados' && viewerId && room.empaquetadosFull) {
+    const {
+      sockets: _s,
+      bnFull: _b,
+      unoFull: _u,
+      epiFull: _e,
+      bowlFull: _o,
+      ahFull: _a,
+      aqFull: _q,
+      empaquetadosFull,
+      vacantSeat: _v,
+      ...rest
+    } = room
+    snap = {
+      ...rest,
+      empaquetados: publicEmpaquetados(empaquetadosFull, viewerId, players),
+    }
   } else {
     const {
       sockets: _s,
@@ -622,6 +680,7 @@ export function publicMini(room: MiniRoom, viewerId?: string): MiniRoomSnapshot 
       bowlFull: _o,
       ahFull: _a,
       aqFull: _q,
+      empaquetadosFull: _emp,
       vacantSeat: _v,
       ...rest
     } = room

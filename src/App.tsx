@@ -9,6 +9,7 @@ import { BattleshipApp } from './games/BattleshipApp'
 import { Connect4App } from './games/Connect4App'
 import { AhorcadoApp } from './games/AhorcadoApp'
 import { AdivinaApp } from './games/AdivinaApp'
+import { EmpaquetadosApp } from './games/EmpaquetadosApp'
 import { EpidemiaApp } from './games/EpidemiaApp'
 import { BowlingApp } from './games/BowlingApp'
 import { PuzzleApp } from './games/PuzzleApp'
@@ -27,6 +28,7 @@ const KIND_TO_GAME: Record<MiniKind, GameId> = {
   bowling: 'bowling',
   ahorcado: 'ahorcado',
   adivina: 'adivina',
+  empaquetados: 'empaquetados',
 }
 
 export default function App() {
@@ -221,6 +223,15 @@ export default function App() {
           onBack={backToMenu}
           initialRoom={bootFor('adivina')?.room}
           initialPlayerName={bootFor('adivina')?.playerName}
+        />
+      )}
+      {game === 'empaquetados' && (
+        <EmpaquetadosApp
+          socket={socket}
+          connected={connected}
+          onBack={backToMenu}
+          initialRoom={bootFor('empaquetados')?.room}
+          initialPlayerName={bootFor('empaquetados')?.playerName}
         />
       )}
     </div>

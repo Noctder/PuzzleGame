@@ -9,12 +9,14 @@ export type MiniKind =
   | 'bowling'
   | 'ahorcado'
   | 'adivina'
+  | 'empaquetados'
 
 export type { UnoPublicState, UnoCard, UnoColor } from './unoLogic'
 export type { EpiPublicState, EpiCard, EpiColor } from './epidemiaLogic'
 export type { BowlPublicState } from './bowlingLogic'
 export type { AhPublicState } from './ahorcadoLogic'
 export type { AqPublicState } from './adivinaLogic'
+export type { EmpPublicState } from './empaquetadosLogic'
 
 export type MiniLobbySnapshot = {
   roomId: string
@@ -144,6 +146,8 @@ export type MiniRoomSnapshot = MiniLobbySnapshot & {
   ah?: import('./ahorcadoLogic').AhPublicState
   /** Adivina quién (secretos filtrados por jugador) */
   aq?: import('./adivinaLogic').AqPublicState
+  /** Empaquetados (mano filtrada por jugador) */
+  empaquetados?: import('./empaquetadosLogic').EmpPublicState
 }
 
 export type MiniClientToServer = {
@@ -154,7 +158,7 @@ export type MiniClientToServer = {
       playerId: string
       /** Solo ahorcado: modo al crear la sala */
       ahMode?: import('./ahorcadoLogic').AhMode
-      /** Capacidad de sala (Uno 2–4, Epidemia 2–3) */
+      /** Capacidad de sala (Uno/Empaquetados 2–4, Epidemia 2–3) */
       maxPlayers?: 2 | 3 | 4
     },
     ack: (result: { ok: true; room: MiniRoomSnapshot } | { ok: false; error: string }) => void,
@@ -256,6 +260,22 @@ export type MiniClientToServer = {
   aqAnswer: (payload: { answer: boolean }) => void
   aqGuess: (payload: { characterId: string }) => void
   aqRematch: () => void
+  empaquetadosTakePackage: (payload: { packageId: string }) => void
+  empaquetadosPlay: (payload: {
+    cardId: string
+    targetPlayerId?: string
+    targetPlayerIds?: string[]
+    targetPackageId?: string
+  }) => void
+  empaquetadosChange: (payload: { cardId: string }) => void
+  empaquetadosPass: () => void
+  empaquetadosRespond: (payload: {
+    windowId: string
+    response: 'use' | 'pass'
+    cardId?: string
+  }) => void
+  empaquetadosTrimHand: (payload: { cardIds: string[] }) => void
+  empaquetadosRematch: () => void
 }
 
 export type MiniServerToClient = {

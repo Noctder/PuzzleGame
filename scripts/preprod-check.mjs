@@ -22,5 +22,6 @@ function run(label, command) {
 run('build (tsc + vite)', 'npm run build')
 run('lint', 'npm run lint')
 run('lógica puzzle', 'npx tsx scripts/smoke-puzzle.ts')
+run('lógica empaquetados', 'npx tsx scripts/smoke-empaquetados.ts')
 
 console.log('\n✓ preprod-check OK — sigue el smoke manual con perfiles A/B (docs/QA_PREPROD.md)')

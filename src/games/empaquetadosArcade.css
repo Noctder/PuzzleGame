@@ -2,7 +2,7 @@
    Presentational layer only. All game-state handlers and rules remain untouched.
    Imported only by EmpaquetadosApp so other minigames retain their styling. */
 
-.mini-game.emp-theme {
+.app .mini-game.emp-theme {
   --emp-ink: #160c33;
   --emp-cream: #fff8e8;
   --emp-yellow: #ffd750;

@@ -16,6 +16,7 @@ import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
 import { useMiniResume } from './useMiniResume'
+import './empaquetadosArcade.css'
 
 type Props = {
   socket: AppSocket
@@ -447,6 +448,7 @@ export function EmpaquetadosApp({
 
       <div className="emp-board">
         <div className="emp-top-banner" role="status">
+          <span className="emp-brand" aria-label="Empaquetados"><span className="emp-brand-icon" aria-hidden="true">📦</span>Empaquetados</span>
           <span className="emp-turn-pill">
             {finished ? (iWon ? '¡Ganaste!' : `Ganó ${winner?.name ?? '…'}`) : `Turno: ${turnPlayer?.name ?? '…'}`}
           </span>

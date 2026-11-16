@@ -251,7 +251,9 @@ export type MiniClientToServer = {
   ahRematch: (payload?: { mode?: import('./ahorcadoLogic').AhMode }) => void
   aqPick: (payload: { characterId: string }) => void
   aqFlip: (payload: { characterId: string; faceUp?: boolean }) => void
-  aqAsk: (payload: { questionId: string }) => void
+  aqAsk: (payload: { questionId?: string; customText?: string }) => void
+  /** Rival responde Sí/No a la pregunta pendiente */
+  aqAnswer: (payload: { answer: boolean }) => void
   aqGuess: (payload: { characterId: string }) => void
   aqRematch: () => void
 }

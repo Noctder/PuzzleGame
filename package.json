@@ -15,7 +15,10 @@
     "preprod:check": "node scripts/preprod-check.mjs",
     "build:android": "tsc -b && vite build && npx cap sync android",
     "android:open": "npx cap open android",
-    "android:sync": "npx cap sync android"
+    "android:sync": "npx cap sync android",
+    "build:ios": "tsc -b && vite build && npx cap sync ios",
+    "ios:open": "npx cap open ios",
+    "ios:sync": "npx cap sync ios"
   },
   "engines": {
     "node": ">=20"
@@ -23,6 +26,7 @@
   "dependencies": {
     "@capacitor/android": "^8.5.3",
     "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.6.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "react": "^19.2.8",

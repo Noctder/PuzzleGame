@@ -15,9 +15,19 @@ export type AqQuestion = {
 
 export type AqLastAnswer = {
   by: string
+  /** Quién respondió (Sí/No) */
+  answeredBy: string
   questionId: string
   label: string
   answer: boolean
+  at: number
+}
+
+/** Pregunta lanzada, esperando Sí/No del rival. */
+export type AqPendingQuestion = {
+  by: string
+  questionId: string
+  label: string
   at: number
 }
 
@@ -28,8 +38,13 @@ export type AqState = {
   secrets: Record<string, string | null>
   /** Caras alzadas por jugador: characterId → true si sigue visible */
   boards: Record<string, Record<string, boolean>>
+  /** Orden visual barajado del tablero de cada jugador (ids) */
+  boardOrder: Record<string, string[]>
   turnPlayerId: string | null
+  pendingQuestion: AqPendingQuestion | null
   lastAnswer: AqLastAnswer | null
+  /** Historial reciente de preguntas respondidas (más reciente al final) */
+  history: AqLastAnswer[]
   winnerId: string | null
   scores: Record<string, number>
   /** Último intento fallido de adivinanza (para feedback) */
@@ -41,10 +56,19 @@ export type AqPublicState = {
   mySecretId: string | null
   opponentReady: boolean
   myBoard: Record<string, boolean>
+  /** Orden de tu tablero (barajado al crear la sala) */
+  myBoardOrder: string[]
   /** Cuántas caras tiene alzadas el rival (sin revelar cuáles) */
   opponentUpCount: number
+  /**
+   * Tablero misterio del rival: true = alzada, false = bajada.
+   * Orden barajado sin ids → no se sabe qué personaje es cada casilla.
+   */
+  opponentMystery: boolean[]
   turnPlayerId: string | null
+  pendingQuestion: AqPendingQuestion | null
   lastAnswer: AqLastAnswer | null
+  history: AqLastAnswer[]
   lastGuess: AqState['lastGuess']
   winnerId: string | null
   scores: Record<string, number>
@@ -52,6 +76,12 @@ export type AqPublicState = {
   secrets: Record<string, string | null> | null
 }
 
+const AQ_HISTORY_MAX = 16
+
+/**
+ * Preguntas de rasgos equilibrados (evitan spoilers de 1–2 caras:
+ * parche, pelo azul, pecas).
+ */
 export const AQ_QUESTIONS: AqQuestion[] = [
   { id: 'gender-m', label: '¿Es hombre?', match: (c) => c.gender === 'M' },
   { id: 'gender-f', label: '¿Es mujer?', match: (c) => c.gender === 'F' },
@@ -61,12 +91,6 @@ export const AQ_QUESTIONS: AqQuestion[] = [
   { id: 'hair-blonde', label: '¿Tiene el pelo rubio?', match: (c) => c.hair === 'blonde' },
   { id: 'hair-red', label: '¿Tiene el pelo rojo?', match: (c) => c.hair === 'red' },
   { id: 'hair-white', label: '¿Tiene el pelo blanco / gris?', match: (c) => c.hair === 'white' },
-  { id: 'hair-blue', label: '¿Tiene el pelo azul?', match: (c) => c.hair === 'blue' },
-  {
-    id: 'facial-none',
-    label: '¿No tiene barba ni bigote?',
-    match: (c) => !c.mustache && !c.beard,
-  },
   {
     id: 'facial-mustache',
     label: '¿Tiene bigote? (pelo encima del labio)',
@@ -84,8 +108,6 @@ export const AQ_QUESTIONS: AqQuestion[] = [
     match: (c) => c.hat,
   },
   { id: 'earrings-yes', label: '¿Tiene aretes?', match: (c) => c.earrings },
-  { id: 'freckles-yes', label: '¿Tiene pecas?', match: (c) => c.freckles },
-  { id: 'eyepatch-yes', label: '¿Lleva parche en el ojo?', match: (c) => c.eyepatch },
 ]
 
 const CHAR_BY_ID = new Map(ADIVINA_CHARACTERS.map((c) => [c.id, c]))
@@ -95,7 +117,7 @@ export function aqCharacter(id: string | null | undefined): AdivinaCharacter | u
   return CHAR_BY_ID.get(id)
 }
 
-/** Caras que el jugador debería bajar tras una respuesta sí/no. */
+/** Caras que no encajan con una respuesta sí/no (ayuda opcional; la UI ya no auto-sugiere). */
 export function aqShouldFlipDown(
   character: AdivinaCharacter,
   questionId: string,
@@ -112,6 +134,19 @@ function emptyBoard(): Record<string, boolean> {
   return board
 }
 
+function defaultOrder(): string[] {
+  return ADIVINA_CHARACTERS.map((c) => c.id)
+}
+
+function shuffleOrder(rng = Math.random): string[] {
+  const ids = defaultOrder()
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[ids[i], ids[j]] = [ids[j]!, ids[i]!]
+  }
+  return ids
+}
+
 function scoresFor(
   players: { id: string }[],
   prev?: Record<string, number>,
@@ -121,22 +156,31 @@ function scoresFor(
   return scores
 }
 
+function pushHistory(state: AqState, entry: AqLastAnswer) {
+  state.history = [...state.history, entry].slice(-AQ_HISTORY_MAX)
+}
+
 export function emptyAdivina(
   players: { id: string }[],
   prev?: Partial<Pick<AqState, 'scores'>>,
 ): AqState {
   const secrets: Record<string, string | null> = {}
   const boards: Record<string, Record<string, boolean>> = {}
+  const boardOrder: Record<string, string[]> = {}
   for (const p of players) {
     secrets[p.id] = null
     boards[p.id] = emptyBoard()
+    boardOrder[p.id] = shuffleOrder()
   }
   return {
     phase: 'picking',
     secrets,
     boards,
+    boardOrder,
     turnPlayerId: null,
+    pendingQuestion: null,
     lastAnswer: null,
+    history: [],
     winnerId: null,
     scores: scoresFor(players, prev?.scores),
     lastGuess: null,
@@ -163,8 +207,10 @@ function tryStartPlaying(state: AqState, players: { id: string }[]): void {
   if (!ready) return
   state.phase = 'playing'
   state.turnPlayerId = players[Math.floor(Math.random() * players.length)]!.id
+  state.pendingQuestion = null
   state.lastAnswer = null
   state.lastGuess = null
+  state.history = []
 }
 
 export function applyAqPick(
@@ -195,31 +241,86 @@ export function applyAqFlip(
   return true
 }
 
+const AQ_CUSTOM_MAX = 80
+
+/** Normaliza una pregunta escrita a mano (Sí/No). */
+export function aqSanitizeCustomQuestion(raw: string): string | null {
+  let cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, AQ_CUSTOM_MAX)
+  if (cleaned.length < 2) return null
+  cleaned = cleaned.replace(/^[¿?\s]+/, '').replace(/[¿?\s]+$/, '')
+  if (cleaned.length < 2) return null
+  return `¿${cleaned}?`.slice(0, AQ_CUSTOM_MAX)
+}
+
+/** Lanza una pregunta: el rival debe responder Sí/No (no auto-evalúa el secreto). */
 export function applyAqAsk(
   state: AqState,
   players: { id: string }[],
   playerId: string,
-  questionId: string,
+  questionId?: string,
+  customText?: string,
 ): boolean {
   if (state.phase !== 'playing') return false
   if (state.turnPlayerId !== playerId) return false
-  const q = AQ_QUESTIONS.find((x) => x.id === questionId)
-  if (!q) return false
+  if (state.pendingQuestion) return false
   const oppId = otherId(players, playerId)
   if (!oppId) return false
-  const secret = aqCharacter(state.secrets[oppId])
-  if (!secret) return false
+  if (!state.secrets[oppId]) return false
 
-  const answer = q.match(secret)
-  state.lastAnswer = {
+  let id: string
+  let label: string
+  const custom = customText ? aqSanitizeCustomQuestion(customText) : null
+  if (custom) {
+    id = 'custom'
+    label = custom
+  } else if (questionId) {
+    const q = AQ_QUESTIONS.find((x) => x.id === questionId)
+    if (!q) return false
+    id = q.id
+    label = q.label
+  } else {
+    return false
+  }
+
+  state.pendingQuestion = {
     by: playerId,
-    questionId: q.id,
-    label: q.label,
-    answer,
+    questionId: id,
+    label,
     at: Date.now(),
   }
   state.lastGuess = null
-  state.turnPlayerId = oppId
+  return true
+}
+
+/** El rival responde la pregunta pendiente. */
+export function applyAqAnswer(
+  state: AqState,
+  players: { id: string }[],
+  playerId: string,
+  answer: boolean,
+): boolean {
+  if (state.phase !== 'playing') return false
+  const pending = state.pendingQuestion
+  if (!pending) return false
+  if (pending.by === playerId) return false
+  const askerId = pending.by
+  if (otherId(players, askerId) !== playerId) return false
+  if (!players.some((p) => p.id === playerId)) return false
+
+  const entry: AqLastAnswer = {
+    by: askerId,
+    answeredBy: playerId,
+    questionId: pending.questionId,
+    label: pending.label,
+    answer: Boolean(answer),
+    at: Date.now(),
+  }
+  state.lastAnswer = entry
+  pushHistory(state, entry)
+  state.pendingQuestion = null
+  state.lastGuess = null
+  // Tras responder, le toca preguntar a quien acaba de contestar
+  state.turnPlayerId = playerId
   return true
 }
 
@@ -231,6 +332,7 @@ export function applyAqGuess(
 ): boolean {
   if (state.phase !== 'playing') return false
   if (state.turnPlayerId !== playerId) return false
+  if (state.pendingQuestion) return false
   if (!CHAR_BY_ID.has(characterId)) return false
   const oppId = otherId(players, playerId)
   if (!oppId) return false
@@ -245,6 +347,7 @@ export function applyAqGuess(
     state.phase = 'finished'
     state.winnerId = playerId
     state.scores[playerId] = (state.scores[playerId] ?? 0) + 1
+    state.pendingQuestion = null
     return true
   }
 
@@ -260,15 +363,22 @@ export function publicAdivina(state: AqState, viewerId?: string): AqPublicState 
   const myBoard = state.boards[myId] ? { ...state.boards[myId] } : emptyBoard()
   const oppId = Object.keys(state.secrets).find((id) => id !== myId)
   const oppBoard = oppId ? state.boards[oppId] : undefined
+  const myOrder = state.boardOrder?.[myId] ?? defaultOrder()
+  const oppOrder = oppId ? (state.boardOrder?.[oppId] ?? defaultOrder()) : defaultOrder()
+  const opponentMystery = oppOrder.map((id) => Boolean(oppBoard?.[id]))
 
   return {
     phase: state.phase,
     mySecretId: state.secrets[myId] ?? null,
     opponentReady: Boolean(oppId && state.secrets[oppId]),
     myBoard,
+    myBoardOrder: [...myOrder],
     opponentUpCount: countUp(oppBoard),
+    opponentMystery,
     turnPlayerId: state.turnPlayerId,
-    lastAnswer: state.lastAnswer,
+    pendingQuestion: state.pendingQuestion ? { ...state.pendingQuestion } : null,
+    lastAnswer: state.lastAnswer ? { ...state.lastAnswer } : null,
+    history: (state.history ?? []).map((h) => ({ ...h })),
     lastGuess: state.lastGuess,
     winnerId: state.winnerId,
     scores: { ...state.scores },

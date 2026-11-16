@@ -15,6 +15,13 @@ android/captures
 android/local.properties
 android/*.iml
 android/.idea
+# Artefactos locales de Xcode (el proyecto ios/ sí se versiona)
+ios/App/Pods
+ios/App/App.xcworkspace/xcuserdata
+ios/App/App.xcodeproj/xcuserdata
+ios/App/App.xcodeproj/project.xcworkspace/xcuserdata
+ios/DerivedData
+*.ipa
 __pycache__
 *.pyc
 .vscode

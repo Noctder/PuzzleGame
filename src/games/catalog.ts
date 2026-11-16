@@ -97,7 +97,7 @@ export const GAMES: GameInfo[] = [
   {
     id: 'adivina',
     title: 'Adivina quién',
-    blurb: '¡Adivina el personaje secreto! Pregunta por rasgos y descubre al rival.',
+    blurb: 'Pregunta por rasgos: tu rival responde Sí o No. Adivina su personaje secreto.',
     tag: 'Rápido · versus',
     ready: true,
     accent: 'accent-adivina',

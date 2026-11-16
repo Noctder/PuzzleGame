@@ -43,6 +43,7 @@ import {
   rematchAhorcado,
 } from './ahorcado'
 import {
+  applyAdivinaAnswer,
   applyAdivinaAsk,
   applyAdivinaFlip,
   applyAdivinaGuess,
@@ -1414,8 +1415,24 @@ io.on('connection', (socket) => {
     const room = miniRooms.get(currentRoomId)
     if (!room || miniPausedForRejoin(room)) return
     if (!room?.aqFull || !room.started) return
-    if (!applyAdivinaAsk(room.aqFull, room.players, currentPlayerId, payload?.questionId ?? ''))
+    const questionId =
+      typeof payload?.questionId === 'string' && payload.questionId.trim()
+        ? payload.questionId.trim()
+        : undefined
+    const customText =
+      typeof payload?.customText === 'string' ? payload.customText : undefined
+    if (!applyAdivinaAsk(room.aqFull, room.players, currentPlayerId, questionId, customText))
       return
+    emitMiniRoom(room)
+  })
+
+  socket.on('aqAnswer', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.aqFull || !room.started) return
+    if (typeof payload?.answer !== 'boolean') return
+    if (!applyAdivinaAnswer(room.aqFull, room.players, currentPlayerId, payload.answer)) return
     emitMiniRoom(room)
   })
 

@@ -1,5 +1,6 @@
 import type { PlayerInfo } from '../src/types'
 import {
+  applyAqAnswer,
   applyAqAsk,
   applyAqFlip,
   applyAqGuess,
@@ -37,9 +38,19 @@ export function applyAdivinaAsk(
   state: AqState,
   players: PlayerInfo[],
   playerId: string,
-  questionId: string,
+  questionId?: string,
+  customText?: string,
 ): boolean {
-  return applyAqAsk(state, players, playerId, questionId)
+  return applyAqAsk(state, players, playerId, questionId, customText)
+}
+
+export function applyAdivinaAnswer(
+  state: AqState,
+  players: PlayerInfo[],
+  playerId: string,
+  answer: boolean,
+): boolean {
+  return applyAqAnswer(state, players, playerId, answer)
 }
 
 export function applyAdivinaGuess(

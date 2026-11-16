@@ -620,7 +620,6 @@ export function EmpaquetadosApp({
 
   const emp = room?.empaquetados
   const turnKey = emp?.turnPlayerId ?? ''
-  const eventSeq = emp?.history[emp.history.length - 1]?.seq ?? 0
   const myIdEarly = getStablePlayerId()
 
   useEffect(() => {

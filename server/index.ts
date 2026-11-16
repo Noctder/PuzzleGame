@@ -43,6 +43,15 @@ import {
   rematchAhorcado,
 } from './ahorcado'
 import {
+  applyEmpChange,
+  applyEmpPass,
+  applyEmpPlay,
+  applyEmpRespond,
+  applyEmpTakePackage,
+  applyEmpTrimHand,
+  rematchEmpaquetados,
+} from './empaquetados'
+import {
   applyAdivinaAnswer,
   applyAdivinaAsk,
   applyAdivinaFlip,
@@ -615,7 +624,8 @@ function emitMiniRoom(room: MiniRoom) {
     room.kind === 'epidemia' ||
     room.kind === 'bowling' ||
     room.kind === 'ahorcado' ||
-    room.kind === 'adivina'
+    room.kind === 'adivina' ||
+    room.kind === 'empaquetados'
   ) {
     for (const [socketId, playerId] of room.sockets) {
       io.to(socketId).emit('miniRoomUpdated', publicMini(room, playerId))
@@ -738,6 +748,7 @@ io.on('connection', (socket) => {
           'bowling',
           'ahorcado',
           'adivina',
+          'empaquetados',
         ].includes(kind)
       ) {
         ack({ ok: false, error: 'Juego no válido.' })
@@ -764,7 +775,7 @@ io.on('connection', (socket) => {
       const ahMode: AhMode | undefined =
         kind === 'ahorcado' && payload.ahMode === 'versus' ? 'versus' : kind === 'ahorcado' ? 'coop' : undefined
       const maxPlayers =
-        kind === 'uno' &&
+        (kind === 'uno' || kind === 'empaquetados') &&
         (payload.maxPlayers === 2 || payload.maxPlayers === 3 || payload.maxPlayers === 4)
           ? payload.maxPlayers
           : kind === 'epidemia' && (payload.maxPlayers === 2 || payload.maxPlayers === 3)
@@ -1453,6 +1464,118 @@ io.on('connection', (socket) => {
     if (!room?.aqFull) return
     if (room.hostId !== currentPlayerId) return
     room.aqFull = rematchAdivina(room.aqFull, room.players)
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosTakePackage', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const packageId = typeof payload?.packageId === 'string' ? payload.packageId : ''
+    if (!packageId) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (!applyEmpTakePackage(room.empaquetadosFull, currentPlayerId, packageId, me?.name)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosPlay', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const cardId = typeof payload?.cardId === 'string' ? payload.cardId : ''
+    if (!cardId) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (
+      !applyEmpPlay(
+        room.empaquetadosFull,
+        currentPlayerId,
+        cardId,
+        {
+          targetPlayerId:
+            typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : undefined,
+          targetPlayerIds: Array.isArray(payload?.targetPlayerIds)
+            ? payload.targetPlayerIds.filter((id: unknown): id is string => typeof id === 'string')
+            : undefined,
+          targetPackageId:
+            typeof payload?.targetPackageId === 'string' ? payload.targetPackageId : undefined,
+        },
+        me?.name,
+      )
+    ) {
+      return
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosChange', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const cardId = typeof payload?.cardId === 'string' ? payload.cardId : ''
+    if (!cardId) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (!applyEmpChange(room.empaquetadosFull, currentPlayerId, cardId, me?.name)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosPass', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (!applyEmpPass(room.empaquetadosFull, currentPlayerId, me?.name)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosRespond', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const windowId = typeof payload?.windowId === 'string' ? payload.windowId : ''
+    const response = payload?.response === 'use' || payload?.response === 'pass' ? payload.response : null
+    if (!windowId || !response) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (
+      !applyEmpRespond(
+        room.empaquetadosFull,
+        currentPlayerId,
+        windowId,
+        response,
+        typeof payload?.cardId === 'string' ? payload.cardId : undefined,
+        me?.name,
+      )
+    ) {
+      return
+    }
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosTrimHand', (payload) => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull || !room.started) return
+    const cardIds = Array.isArray(payload?.cardIds)
+      ? payload.cardIds.filter((id: unknown): id is string => typeof id === 'string')
+      : []
+    if (cardIds.length === 0) return
+    const me = room.players.find((p) => p.id === currentPlayerId)
+    if (!applyEmpTrimHand(room.empaquetadosFull, currentPlayerId, cardIds, me?.name)) return
+    emitMiniRoom(room)
+  })
+
+  socket.on('empaquetadosRematch', () => {
+    if (!currentRoomId || !inMini || !currentPlayerId) return
+    const room = miniRooms.get(currentRoomId)
+    if (!room || miniPausedForRejoin(room)) return
+    if (!room?.empaquetadosFull) return
+    if (room.hostId !== currentPlayerId) return
+    room.empaquetadosFull = rematchEmpaquetados(room.empaquetadosFull, room.players)
     emitMiniRoom(room)
   })
 

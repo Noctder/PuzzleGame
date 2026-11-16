@@ -8,6 +8,7 @@ export type GameId =
   | 'bowling'
   | 'ahorcado'
   | 'adivina'
+  | 'empaquetados'
 
 export type GameInfo = {
   id: GameId
@@ -102,5 +103,14 @@ export const GAMES: GameInfo[] = [
     ready: true,
     accent: 'accent-adivina',
     banner: '/hub/adivina.jpg',
+  },
+  {
+    id: 'empaquetados',
+    title: 'Empaquetados',
+    blurb: 'Recoge paquetes, frena robos y entrega exprés. Primero en 12 monedas gana. De 2 a 4 jugadores.',
+    tag: 'Cartas · 2–4',
+    ready: true,
+    accent: 'accent-empaquetados',
+    banner: '/hub/empaquetados.png',
   },
 ]

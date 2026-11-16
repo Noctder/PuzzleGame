@@ -12,6 +12,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "smoke:puzzle": "tsx scripts/smoke-puzzle.ts",
+    "smoke:empaquetados": "tsx scripts/smoke-empaquetados.ts",
     "preprod:check": "node scripts/preprod-check.mjs",
     "build:android": "tsc -b && vite build && npx cap sync android",
     "android:open": "npx cap open android",

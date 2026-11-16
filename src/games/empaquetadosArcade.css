@@ -572,19 +572,13 @@
 }
 
 /* ——— Paneles con marco de propuesta ——— */
+/* Preview: sin marcos/cuadros para ver mejor el fondo del almacén */
 .empaquetados .emp-framed {
-  border-style: solid;
-  border-color: transparent;
-  border-width: var(--emp-marco-width);
-  border-image-source: var(--emp-marco);
-  border-image-slice: var(--emp-marco-slice);
-  border-image-width: var(--emp-marco-width);
-  border-image-repeat: stretch;
+  border: 0;
+  border-image: none;
   border-radius: 0;
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(90, 180, 255, 0.16), transparent 55%),
-    linear-gradient(165deg, rgba(28, 24, 80, 0.92), rgba(16, 28, 70, 0.9));
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  background: transparent;
+  box-shadow: none;
 }
 
 .empaquetados .emp-market-zone {
@@ -1468,8 +1462,8 @@
   }
 
   .empaquetados .emp-framed {
-    border-width: 10px;
-    border-image-width: 10px;
+    border: 0;
+    border-image: none;
   }
 
   .empaquetados .emp-board {
@@ -1787,8 +1781,8 @@
   }
 
   .empaquetados .emp-framed {
-    border-width: 14px;
-    border-image-width: 14px;
+    border: 0;
+    border-image: none;
   }
 
   .empaquetados .emp-pass-col .emp-btn.primary {

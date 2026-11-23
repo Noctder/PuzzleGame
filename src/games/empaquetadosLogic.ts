@@ -137,7 +137,7 @@ const EVENT_ROWS: ReadonlyArray<
     'event_55_dia_de_ofertas',
     'Día de Ofertas',
     'change_market_one',
-    'Sustituye 1 paquete del mercado por otro del mazo.',
+    'Sustituye 1 paquete del mercado por otro del mazo. Después, toma 1 paquete del mercado.',
   ],
   [
     'event_56_huelga_general',
@@ -149,19 +149,19 @@ const EVENT_ROWS: ReadonlyArray<
     'event_57_error_del_sistema',
     'Error del Sistema',
     'swap_two_pending',
-    'Intercambia los paquetes pendientes de 2 jugadores.',
+    'Intercambia los paquetes pendientes de 2 jugadores. Si uno no tiene, recibe el del otro.',
   ],
   [
     'event_58_intercambio_masivo',
     'Intercambio Masivo',
     'rotate_pending',
-    'Todos pasan su paquete pendiente hacia la derecha.',
+    'Todos pasan su paquete pendiente a la derecha, aunque no reciban ninguno.',
   ],
   [
     'event_59_cambio_de_bodega',
     'Cambio de Bodega',
     'refresh_market',
-    'Descarta el mercado y revela 3 paquetes nuevos.',
+    'Descarta el mercado y revela 3 paquetes nuevos. Después, toma 1 paquete del mercado.',
   ],
   [
     'event_60_ruta_alternativa',
@@ -295,6 +295,7 @@ export type EmpPhase =
   | 'awaiting_protection'
   | 'awaiting_reaction'
   | 'awaiting_hand_trim'
+  | 'awaiting_market_take'
   | 'finished'
 
 export type EmpResponseKind = 'protection' | 'quick_reaction'
@@ -335,6 +336,11 @@ export type EmpHandTrim = {
   discardCount: number
 }
 
+/** Día de Ofertas / Cambio de Bodega: tras el efecto, tomar 1 del mercado. */
+export type EmpMarketTake = {
+  playerId: string
+}
+
 export type EmpState = {
   phase: EmpPhase
   /** Orden circular de asientos (fijo durante la partida) */
@@ -364,6 +370,7 @@ export type EmpState = {
   lockRobberyUntilPlayerTurnId: string | null
   pendingResolution: EmpPendingResolution | null
   handTrim: EmpHandTrim | null
+  marketTake: EmpMarketTake | null
   history: EmpHistoryEntry[]
   eventSeq: number
   windowSeq: number
@@ -436,6 +443,7 @@ export type EmpPublicState = {
   lockRobberyUntilPlayerTurnId: string | null
   responseWindow: EmpPublicWindow | null
   handTrim: (EmpHandTrim & { canTrim: boolean }) | null
+  marketTake: (EmpMarketTake & { canTake: boolean }) | null
   /** Pistas de legalidad para el espectador (el servidor sigue validando) */
   playableCardIds: string[]
   canTakePackage: boolean
@@ -572,6 +580,7 @@ function declareWinner(state: EmpState, playerId: string): void {
   state.winnerId = playerId
   state.pendingResolution = null
   state.handTrim = null
+  state.marketTake = null
   state.wins[playerId] = (state.wins[playerId] ?? 0) + 1
   logEvent(state, {
     actorId: playerId,
@@ -601,6 +610,7 @@ function spendToResolving(state: EmpState, playerId: string, cardId: string): bo
 function finishTurn(state: EmpState): void {
   state.pendingResolution = null
   state.handTrim = null
+  state.marketTake = null
   closeResolving(state)
   if (state.phase === 'finished') return
   state.phase = 'playing'
@@ -629,6 +639,7 @@ export function beginEmpTurnDelivery(state: EmpState): boolean {
   state.phase = 'playing'
   state.pendingResolution = null
   state.handTrim = null
+  state.marketTake = null
   // La Huelga General termina al comenzar el turno de quien la jugó, antes de entregar
   if (state.lockRobberyUntilPlayerTurnId === pid) {
     state.lockRobberyUntilPlayerTurnId = null
@@ -705,6 +716,7 @@ function deal(players: readonly EmpPlayerRef[], wins: Record<string, number>): E
     lockRobberyUntilPlayerTurnId: null,
     pendingResolution: null,
     handTrim: null,
+    marketTake: null,
     history: [],
     eventSeq: 0,
     windowSeq: 0,
@@ -761,10 +773,15 @@ function actionDrawAvailable(state: EmpState): boolean {
   return state.actionDrawIds.length + state.actionDiscardIds.length > 0
 }
 
-function eventPossible(state: EmpState, effectId: EmpEffectId): boolean {
+function eventPossible(state: EmpState, effectId: EmpEffectId, playerId: string): boolean {
   switch (effectId) {
     case 'change_market_one':
-      return state.packageMarketIds.length > 0 && packageReplacementAvailable(state)
+      // Después debe tomar 1 del mercado → necesita espacio de pendiente vacío
+      return (
+        !state.pendingByPlayer[playerId] &&
+        state.packageMarketIds.length > 0 &&
+        packageReplacementAvailable(state)
+      )
     case 'pause_robo':
       return true
     case 'swap_two_pending':
@@ -772,7 +789,8 @@ function eventPossible(state: EmpState, effectId: EmpEffectId): boolean {
     case 'rotate_pending':
       return state.seatOrder.length >= 2 && anyPending(state)
     case 'refresh_market':
-      return packageReplacementAvailable(state)
+      // Después debe tomar 1 del mercado → necesita espacio vacío y al menos 1 paquete nuevo
+      return !state.pendingByPlayer[playerId] && packageReplacementAvailable(state)
     case 'draw_two_actions':
       return actionDrawAvailable(state)
     default:
@@ -793,7 +811,7 @@ function hasLegalPlay(state: EmpState, playerId: string, def: EmpCardDef): boole
     case 'express':
       return !state.pendingByPlayer[playerId] && state.packageMarketIds.length > 0
     case 'event':
-      return eventPossible(state, def.effectId)
+      return eventPossible(state, def.effectId, playerId)
     default:
       return false
   }
@@ -843,16 +861,22 @@ export function applyEmpTakePackage(
   playerId: string,
   packageId: string,
 ): boolean {
-  if (!canAct(state, playerId)) return false
+  const forcedTake =
+    state.phase === 'awaiting_market_take' &&
+    state.marketTake?.playerId === playerId &&
+    state.turnPlayerId === playerId
+
+  if (!forcedTake && !canAct(state, playerId)) return false
   if (state.pendingByPlayer[playerId]) return false
   if (!state.packageMarketIds.includes(packageId)) return false
 
   removeFromArray(state.packageMarketIds, packageId)
   state.pendingByPlayer[playerId] = packageId
   state.mainActionConsumed = true
+  state.marketTake = null
   logEvent(state, {
     actorId: playerId,
-    action: 'take_package',
+    action: forcedTake ? 'event_market_take' : 'take_package',
     cardId: packageId,
     result: `${nm(state, playerId)} recogió ${cardLabel(packageId)}.`,
   })
@@ -986,6 +1010,11 @@ function resolveExpressDelivery(state: EmpState, actorId: string, pkgId: string)
   finishTurn(state)
 }
 
+function beginMarketTake(state: EmpState, playerId: string): void {
+  state.phase = 'awaiting_market_take'
+  state.marketTake = { playerId }
+}
+
 function playEvent(
   state: EmpState,
   playerId: string,
@@ -993,7 +1022,7 @@ function playEvent(
   opts: EmpPlayOptions,
 ): boolean {
   const effect = def.effectId
-  if (!eventPossible(state, effect)) return false
+  if (!eventPossible(state, effect, playerId)) return false
   const who = nm(state, playerId)
 
   switch (effect) {
@@ -1010,9 +1039,10 @@ function playEvent(
         actorId: playerId,
         action: 'event_change_market_one',
         cardId: def.id,
-        result: `${who} jugó ${def.name}: ${cardLabel(target)} salió del mercado y entró ${cardLabel(replacement)}.`,
+        result: `${who} jugó ${def.name}: ${cardLabel(target)} salió del mercado y entró ${cardLabel(replacement)}. Ahora debe tomar 1 paquete.`,
       })
-      break
+      beginMarketTake(state, playerId)
+      return true
     }
     case 'pause_robo': {
       if (!spendToResolving(state, playerId, def.id)) return false
@@ -1076,13 +1106,25 @@ function playEvent(
         state.packageMarketIds.push(id)
       }
       state.packageDiscardIds.push(...oldMarket)
+      if (state.packageMarketIds.length === 0) {
+        // Sin paquetes nuevos no se puede completar "después toma 1"
+        logEvent(state, {
+          actorId: playerId,
+          action: 'event_refresh_market',
+          cardId: def.id,
+          result: `${who} jugó ${def.name}: el mercado se vació sin reemplazos.`,
+        })
+        finishTurn(state)
+        return true
+      }
       logEvent(state, {
         actorId: playerId,
         action: 'event_refresh_market',
         cardId: def.id,
-        result: `${who} jugó ${def.name}: el mercado se renovó.`,
+        result: `${who} jugó ${def.name}: el mercado se renovó. Ahora debe tomar 1 paquete.`,
       })
-      break
+      beginMarketTake(state, playerId)
+      return true
     }
     case 'draw_two_actions': {
       if (!spendToResolving(state, playerId, def.id)) return false
@@ -1404,7 +1446,14 @@ export function publicEmpaquetados(
   }
 
   const trim = state.handTrim
+  const marketTake = state.marketTake
   const myTurnOpen = seated && canAct(state, viewerId)
+  const canForcedMarketTake =
+    seated &&
+    state.phase === 'awaiting_market_take' &&
+    marketTake?.playerId === viewerId &&
+    !state.pendingByPlayer[viewerId] &&
+    state.packageMarketIds.length > 0
 
   return {
     phase: state.phase,
@@ -1430,9 +1479,13 @@ export function publicEmpaquetados(
     lockRobberyUntilPlayerTurnId: state.lockRobberyUntilPlayerTurnId,
     responseWindow,
     handTrim: trim ? { ...trim, canTrim: seated && trim.playerId === viewerId } : null,
+    marketTake: marketTake
+      ? { ...marketTake, canTake: Boolean(canForcedMarketTake) }
+      : null,
     playableCardIds: myTurnOpen ? empPlayableCardIds(state, viewerId) : [],
     canTakePackage:
-      myTurnOpen && !state.pendingByPlayer[viewerId] && state.packageMarketIds.length > 0,
+      (myTurnOpen && !state.pendingByPlayer[viewerId] && state.packageMarketIds.length > 0) ||
+      Boolean(canForcedMarketTake),
     canPass: myTurnOpen,
     canChangeCard: myTurnOpen && myHand.length > 0,
     history: state.history.map((h) => ({

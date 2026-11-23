@@ -35,6 +35,7 @@ export type {
   EmpEffectId,
   EmpHandTrim,
   EmpHistoryEntry,
+  EmpMarketTake,
   EmpPendingResolution,
   EmpPhase,
   EmpPlayOptions,

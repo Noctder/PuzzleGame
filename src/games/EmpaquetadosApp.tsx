@@ -875,7 +875,10 @@ export function EmpaquetadosApp({
   const mePublic = game.players.find((p) => p.id === myId) ?? null
   const turnPlayer = game.players.find((p) => p.id === game.turnPlayerId) ?? null
   const winner = game.players.find((p) => p.id === game.winnerId) ?? null
-  const myTurn = game.turnPlayerId === myId && game.phase === 'playing'
+  const marketTake = game.marketTake
+  const mustTakeMarket = Boolean(marketTake?.canTake)
+  const myTurn =
+    (game.turnPlayerId === myId && game.phase === 'playing') || mustTakeMarket
   const finished = game.phase === 'finished'
   const iWon = finished && game.winnerId === myId
   // NUNCA llamar esto `window`: tapa el window del navegador y rompe setTimeout (pantalla azul)
@@ -904,9 +907,13 @@ export function EmpaquetadosApp({
           ? 'Esperando reacción…'
           : game.phase === 'awaiting_hand_trim'
             ? 'Descarta cartas sobrantes'
-            : myTurn
-              ? 'Tu turno'
-              : `Turno de ${turnPlayer?.name ?? 'otro'}`
+            : game.phase === 'awaiting_market_take'
+              ? mustTakeMarket
+                ? 'Toma un paquete del mercado'
+                : `Esperando a ${turnPlayer?.name ?? 'otro'}…`
+              : myTurn
+                ? 'Tu turno'
+                : `Turno de ${turnPlayer?.name ?? 'otro'}`
 
   let hint = 'Toca un paquete del mercado o una carta de tu mano.'
   if (finished) hint = iWon ? 'Llegaste a 12 monedas.' : `${winner?.name ?? 'Otro'} alcanzó 12 monedas.`
@@ -915,9 +922,10 @@ export function EmpaquetadosApp({
   else if (canRespond && respWin?.kind === 'quick_reaction') hint = 'Exprés en curso: usa Reacción Rápida o deja pasar.'
   else if (trim?.canTrim)
     hint = `Elige ${trim.discardCount} carta${trim.discardCount === 1 ? '' : 's'} para descartar.`
+  else if (mustTakeMarket) hint = 'El evento te obliga a tomar 1 paquete del mercado.'
   else if (targetPick?.kind === 'attack') hint = 'Toca el paquete pendiente del rival.'
-  else if (targetPick?.kind === 'express' || targetPick?.kind === 'market_one')
-    hint = 'Toca un paquete del mercado.'
+  else if (targetPick?.kind === 'market_one') hint = 'Elige qué paquete del mercado sustituir.'
+  else if (targetPick?.kind === 'express') hint = 'Toca un paquete del mercado.'
   else if (targetPick?.kind === 'swap_two')
     hint = targetPick.firstId ? 'Elige el segundo jugador.' : 'Elige el primer jugador del intercambio.'
   else if (!myTurn) hint = `Esperando a ${turnPlayer?.name ?? 'otro'}…`
@@ -1231,7 +1239,7 @@ export function EmpaquetadosApp({
                   selected && myTurn && game.canTakePackage
                     ? [
                         {
-                          label: 'Recoger',
+                          label: mustTakeMarket ? 'Tomar' : 'Recoger',
                           kind: 'confirm',
                           onClick: () => {
                             const fromEl = cardEl(id) ?? marketRef.current
@@ -1254,7 +1262,9 @@ export function EmpaquetadosApp({
                             flyTimers.current.push(globalThis.setTimeout(clear, 900))
                           },
                         },
-                        { label: 'Cancelar', kind: 'cancel', onClick: clearUi },
+                        ...(mustTakeMarket
+                          ? []
+                          : [{ label: 'Cancelar', kind: 'cancel' as const, onClick: clearUi }]),
                       ]
                     : null
                 return (

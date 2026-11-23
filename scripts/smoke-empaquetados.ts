@@ -211,6 +211,7 @@ for (const n of [2, 3, 4] as const) {
   state.mainActionConsumed = false
   state.pendingResolution = null
   state.handTrim = null
+  state.marketTake = null
   assert.equal(applyEmpPlay(state, actor, ruta), true)
   if (state.phase === 'awaiting_hand_trim') {
     const trim = state.handTrim!
@@ -220,6 +221,78 @@ for (const n of [2, 3, 4] as const) {
     assert.equal(state.hands[actor]!.length, EMP_HAND_SIZE)
   }
   assert.deepEqual(validateEmpState(state), [])
+}
+
+// Día de Ofertas: sustituye 1 y luego obliga a tomar del mercado
+{
+  const state = emptyEmpaquetados(two)
+  const actor = state.turnPlayerId!
+  const other = state.seatOrder.find((id) => id !== actor)!
+  const ofertas = 'event_55_dia_de_ofertas'
+  forceCardInHand(state, actor, ofertas)
+  for (const id of state.seatOrder) state.pendingByPlayer[id] = null
+  // Asegurar reemplazo posible
+  if (state.packageDrawIds.length + state.packageDiscardIds.length === 0) {
+    const spare = EMP_PACKAGE_IDS.find((id) => !state.packageMarketIds.includes(id))!
+    removeEverywhere(state, spare)
+    state.packageDrawIds.push(spare)
+  }
+  const target = state.packageMarketIds[0]!
+  state.phase = 'playing'
+  state.mainActionConsumed = false
+  state.pendingResolution = null
+  state.marketTake = null
+  state.turnPlayerId = actor
+  assert.equal(applyEmpPlay(state, actor, ofertas, { targetPackageId: target }), true)
+  assert.equal(state.phase, 'awaiting_market_take')
+  assert.equal(state.marketTake?.playerId, actor)
+  assert.ok(!state.packageMarketIds.includes(target))
+  assert.ok(state.packageDiscardIds.includes(target))
+  const takeId = state.packageMarketIds[0]!
+  assert.equal(applyEmpTakePackage(state, actor, takeId), true)
+  assert.equal(state.pendingByPlayer[actor], takeId)
+  assert.equal(state.turnPlayerId, other)
+  assert.deepEqual(validateEmpState(state), [])
+}
+
+// Cambio de Bodega: renueva mercado y luego obliga a tomar 1
+{
+  const state = emptyEmpaquetados(two)
+  const actor = state.turnPlayerId!
+  const bodega = 'event_59_cambio_de_bodega'
+  forceCardInHand(state, actor, bodega)
+  for (const id of state.seatOrder) state.pendingByPlayer[id] = null
+  const oldMarket = [...state.packageMarketIds]
+  // Dejar stock para el refresco
+  if (state.packageDrawIds.length < 3) {
+    for (const id of EMP_PACKAGE_IDS) {
+      if (state.packageMarketIds.includes(id) || state.packageDrawIds.includes(id)) continue
+      removeEverywhere(state, id)
+      state.packageDrawIds.push(id)
+      if (state.packageDrawIds.length >= 6) break
+    }
+  }
+  state.phase = 'playing'
+  state.mainActionConsumed = false
+  state.pendingResolution = null
+  state.marketTake = null
+  state.turnPlayerId = actor
+  assert.equal(applyEmpPlay(state, actor, bodega), true)
+  assert.equal(state.phase, 'awaiting_market_take')
+  assert.ok(state.packageMarketIds.length > 0)
+  for (const id of oldMarket) assert.ok(state.packageDiscardIds.includes(id))
+  const takeId = state.packageMarketIds[0]!
+  assert.equal(applyEmpTakePackage(state, actor, takeId), true)
+  assert.equal(state.pendingByPlayer[actor], takeId)
+  assert.deepEqual(validateEmpState(state), [])
+}
+
+// Textos de carta actualizados
+{
+  assert.match(cardDef('event_55_dia_de_ofertas').text, /Después, toma 1 paquete/)
+  assert.match(cardDef('event_57_error_del_sistema').text, /Si uno no tiene/)
+  assert.match(cardDef('event_58_intercambio_masivo').text, /aunque no reciban/)
+  assert.match(cardDef('event_59_cambio_de_bodega').text, /Después, toma 1 paquete/)
 }
 
 console.log('ok empaquetados', {

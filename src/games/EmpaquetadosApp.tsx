@@ -73,6 +73,8 @@ type EmpRevealFx = {
   id: string
   src: string
   title?: string
+  /** Quién activó (solo partidas 3–4) */
+  actor?: string
 }
 
 type EmpFlyTarget = Element | null | (() => Element | null)
@@ -557,7 +559,7 @@ export function EmpaquetadosApp({
   }
 
   /** Carta grande en el centro con brillo (antes del vuelo al descarte / pendiente). */
-  function enqueueReveal(src: string, opts?: { ms?: number; title?: string }) {
+  function enqueueReveal(src: string, opts?: { ms?: number; title?: string; actor?: string }) {
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -574,7 +576,12 @@ export function EmpaquetadosApp({
       try {
         closeInspect()
         const id = `emp-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-        setRevealFx({ id, src, ...(opts?.title ? { title: opts.title } : {}) })
+        setRevealFx({
+          id,
+          src,
+          ...(opts?.title ? { title: opts.title } : {}),
+          ...(opts?.actor ? { actor: opts.actor } : {}),
+        })
         flyTimers.current.push(globalThis.setTimeout(done, ms))
         flyTimers.current.push(globalThis.setTimeout(done, ms + 900))
       } catch (err) {
@@ -631,7 +638,7 @@ export function EmpaquetadosApp({
     sizeEl: EmpFlyTarget,
     ms: number,
     onDone?: () => void,
-    revealOpts?: { title?: string; ms?: number },
+    revealOpts?: { title?: string; actor?: string; ms?: number },
   ) {
     enqueueReveal(src, revealOpts)
     launchFly(src, fromEl, toEl, sizeEl, ms, onDone)
@@ -837,10 +844,12 @@ export function EmpaquetadosApp({
       const actorName =
         emp.players.find((p) => p.id === pick.actorId)?.name?.trim() ||
         (pick.actorId === me ? 'Tú' : 'Alguien')
-      const revealTitle =
+      const multiSeat = (emp.seatOrder?.length ?? emp.players.length) >= 3
+      const isDeliver =
         pick.action === 'deliver' || pick.action === 'express_delivered'
-          ? `¡Entrega de ${actorName}!`
-          : card?.name
+      const revealTitle = isDeliver ? `¡Entrega de ${actorName}!` : card?.name
+      /** En 3–4 jugadores, quién activó (entregas ya llevan el nombre en el título) */
+      const revealActor = !isDeliver && multiSeat ? actorName : undefined
       const fromPlayer =
         pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null) ??
         document.querySelector(`[data-emp-player="${cssAttrEscape(pick.actorId)}"]`)
@@ -877,7 +886,7 @@ export function EmpaquetadosApp({
           )
           continue
         }
-        if (pick.action === 'deliver' || pick.action === 'express_delivered') {
+        if (isDeliver) {
           revealThenFly(
             src,
             pick.action === 'deliver'
@@ -903,7 +912,7 @@ export function EmpaquetadosApp({
             null,
             280,
             undefined,
-            { title: revealTitle },
+            { title: revealTitle, ...(revealActor ? { actor: revealActor } : {}) },
           )
         }
       } catch (err) {
@@ -1040,6 +1049,8 @@ export function EmpaquetadosApp({
   ) {
     const played = safeCard(cardId)
     const src = played?.image ?? cardDef(cardId).image
+    const revealActor =
+      game.seatOrder.length >= 3 ? mePublic?.name?.trim() || 'Tú' : undefined
     setFlyingOut((prev) => new Set(prev).add(cardId))
     revealThenFly(
       src,
@@ -1054,7 +1065,7 @@ export function EmpaquetadosApp({
           return next
         })
       },
-      { title: played?.name },
+      { title: played?.name, ...(revealActor ? { actor: revealActor } : {}) },
     )
     socket.emit('empaquetadosPlay', { cardId, ...opts })
     clearUi()
@@ -1114,6 +1125,8 @@ export function EmpaquetadosApp({
     const played = safeCard(cardId)
     const src = played?.image
     if (!src) return
+    const revealActor =
+      game.seatOrder.length >= 3 ? mePublic?.name?.trim() || 'Tú' : undefined
     setFlyingOut((prev) => new Set(prev).add(cardId))
     revealThenFly(
       src,
@@ -1128,7 +1141,7 @@ export function EmpaquetadosApp({
           return next
         })
       },
-      { title: played?.name },
+      { title: played?.name, ...(revealActor ? { actor: revealActor } : {}) },
     )
   }
 
@@ -1220,7 +1233,20 @@ export function EmpaquetadosApp({
     revealFx &&
     createPortal(
       <div className="emp-reveal-backdrop" aria-live="polite">
-        <div className="emp-reveal" role="status" aria-label={revealFx.title ?? 'Carta jugada'}>
+        <div
+          className="emp-reveal"
+          role="status"
+          aria-label={
+            revealFx.actor && revealFx.title
+              ? `${revealFx.actor} activó ${revealFx.title}`
+              : (revealFx.title ?? 'Carta jugada')
+          }
+        >
+          {revealFx.actor ? (
+            <p className="emp-reveal-actor">
+              <span className="emp-reveal-actor-label">Activó</span> {revealFx.actor}
+            </p>
+          ) : null}
           {revealFx.title ? <p className="emp-reveal-title">{revealFx.title}</p> : null}
           <img className="emp-reveal-card" src={revealFx.src} alt="" draggable={false} />
         </div>
@@ -1464,6 +1490,10 @@ export function EmpaquetadosApp({
                               label: 'Cambiar',
                               kind: 'secondary' as const,
                               onClick: () => {
+                                const revealActor =
+                                  game.seatOrder.length >= 3
+                                    ? mePublic?.name?.trim() || 'Tú'
+                                    : undefined
                                 setFlyingOut((prev) => new Set(prev).add(id))
                                 revealThenFly(
                                   card.image,
@@ -1478,7 +1508,10 @@ export function EmpaquetadosApp({
                                       return next
                                     })
                                   },
-                                  { title: card.name },
+                                  {
+                                    title: card.name,
+                                    ...(revealActor ? { actor: revealActor } : {}),
+                                  },
                                 )
                                 socket.emit('empaquetadosChange', { cardId: id })
                                 clearUi()

@@ -167,19 +167,23 @@
     margin-inline: auto;
   }
 
+  /* flex N = N asientos: rivales + yo quedan del mismo ancho (2/3/4 jugadores) */
   .empaquetados .emp-rivals,
   .empaquetados .emp-rivals.count-1,
   .empaquetados .emp-rivals.count-2,
   .empaquetados .emp-rivals.count-3 {
     display: flex;
     flex-wrap: nowrap;
-    flex: 1 1 0;
     gap: 0.55rem;
     width: auto;
     max-width: none;
     margin: 0;
     min-width: 0;
   }
+
+  .empaquetados .emp-rivals.count-1 { flex: 1 1 0; }
+  .empaquetados .emp-rivals.count-2 { flex: 2 1 0; }
+  .empaquetados .emp-rivals.count-3 { flex: 3 1 0; }
 
   .empaquetados .emp-players-bar > .emp-player-panel.is-me,
   .empaquetados .emp-rivals .emp-player-panel {
@@ -694,6 +698,32 @@
   align-items: center;
   gap: 0.55rem;
   animation: emp-inspect-in 0.2s ease-out;
+}
+
+.emp-reveal-actor {
+  margin: 0;
+  padding: 0.22rem 0.75rem;
+  border-radius: 999px;
+  border: 1.5px solid rgba(120, 210, 255, 0.75);
+  background: linear-gradient(180deg, rgba(28, 48, 110, 0.94), rgba(14, 22, 58, 0.92));
+  color: #dff6ff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  max-width: min(88vw, 18rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emp-reveal-actor-label {
+  opacity: 0.78;
+  font-weight: 750;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  margin-right: 0.2rem;
 }
 
 .emp-reveal-title {
@@ -1569,7 +1599,7 @@
     height: 0;
   }
 
-  /* Rival + yo: ocupan todo el ancho (sin hueco vacío al centro) */
+  /* Rival + yo: mismo ancho por asiento (2/3/4 jugadores) */
   .empaquetados .emp-players-bar {
     display: flex;
     flex-wrap: nowrap;
@@ -1586,11 +1616,14 @@
   .empaquetados .emp-rivals.count-3 {
     display: flex;
     flex-wrap: nowrap;
-    flex: 1 1 0;
     gap: 0.35rem;
     min-width: 0;
     overflow: hidden;
   }
+
+  .empaquetados .emp-rivals.count-1 { flex: 1 1 0; }
+  .empaquetados .emp-rivals.count-2 { flex: 2 1 0; }
+  .empaquetados .emp-rivals.count-3 { flex: 3 1 0; }
 
   .empaquetados .emp-players-bar > .emp-player-panel.is-me,
   .empaquetados .emp-rivals .emp-player-panel {

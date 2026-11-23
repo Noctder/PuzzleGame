@@ -970,6 +970,7 @@ export function EmpaquetadosApp({
           players={room.players}
           onMenu={onBack}
           center="Cargando…"
+          waitingRejoin={Boolean(room.waitingRejoin)}
         />
       </div>
     )

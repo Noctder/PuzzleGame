@@ -755,10 +755,7 @@ export function AhorcadoApp({
 
             {room.waitingRejoin ? (
               <div className="ah-victory-actions">
-                <p className="ah-victory-wait">
-                  Rival ausente. La partida está en pausa hasta que vuelva, o puedes salir al
-                  menú.
-                </p>
+                <p className="ah-victory-wait">Esperando que el rival vuelva a la sala…</p>
                 <button type="button" className="ghost ah-victory-leave" onClick={onBack}>
                   Volver al menú
                 </button>

@@ -111,6 +111,6 @@ export const GAMES: GameInfo[] = [
     tag: 'Cartas · 2–4',
     ready: true,
     accent: 'accent-empaquetados',
-    banner: '/hub/empaquetados.jpg',
+    banner: '/hub/empaquetados.webp',
   },
 ]

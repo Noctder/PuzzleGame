@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { PlayerInfo } from '../types'
 
 type Props = {
@@ -33,6 +34,41 @@ export function MiniToolbar({
   waitingRejoin = false,
   hidePlayers = false,
 }: Props) {
+  const [rejoinDismissed, setRejoinDismissed] = useState(false)
+
+  useEffect(() => {
+    if (!waitingRejoin) setRejoinDismissed(false)
+  }, [waitingRejoin])
+
+  const showRejoinModal = waitingRejoin && !rejoinDismissed
+
+  const rejoinModal =
+    showRejoinModal && typeof document !== 'undefined'
+      ? createPortal(
+          <div className="mini-rejoin-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="mini-rejoin-title">
+            <div className="mini-rejoin-modal">
+              <p className="mini-rejoin-kicker">Partida en pausa</p>
+              <h2 id="mini-rejoin-title">Rival ausente</h2>
+              <p>
+                La partida sigue en pausa. Puede volver a unirse con el código de sala.
+              </p>
+              <p className="mini-rejoin-code">
+                Sala <strong>{roomId}</strong>
+              </p>
+              <div className="mini-rejoin-actions">
+                <button type="button" className="mini-rejoin-primary" onClick={() => setRejoinDismissed(true)}>
+                  Entendido
+                </button>
+                <button type="button" className="mini-rejoin-secondary" onClick={onMenu}>
+                  Volver al menú
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null
+
   return (
     <>
       <div className={`toolbar ${className}`.trim()}>
@@ -75,11 +111,7 @@ export function MiniToolbar({
           {rightExtra}
         </div>
       </div>
-      {waitingRejoin ? (
-        <div className="mini-rejoin-banner" role="status">
-          Rival ausente. La partida sigue en pausa; puede volver a unirse con el código de sala.
-        </div>
-      ) : null}
+      {rejoinModal}
     </>
   )
 }

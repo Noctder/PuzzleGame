@@ -192,7 +192,7 @@ export function BowlingApp({
           players={room.players}
           center="Cargando pista…"
           onMenu={onBack}
-          waitingRejoin={room.waitingRejoin}
+          waitingRejoin={Boolean(room.waitingRejoin)}
         />
       </div>
     )
@@ -311,7 +311,7 @@ export function BowlingApp({
           </span>
         }
         onMenu={onBack}
-        waitingRejoin={room.waitingRejoin}
+        waitingRejoin={Boolean(room.waitingRejoin)}
       />
 
       <div className="bowl-wrap">

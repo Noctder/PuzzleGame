@@ -69,8 +69,15 @@ type EmpFlyFx = {
   to: EmpFlyBox
   ms: number
 }
+type EmpRevealFx = {
+  id: string
+  src: string
+  title?: string
+}
 
 type EmpFlyTarget = Element | null | (() => Element | null)
+
+const EMP_REVEAL_MS = 1800
 
 function resolveEmpEl(target: EmpFlyTarget): Element | null {
   return typeof target === 'function' ? target() : target
@@ -499,7 +506,10 @@ export function EmpaquetadosApp({
   const [rulesOpen, setRulesOpen] = useState(false)
   const [cardsOpen, setCardsOpen] = useState(false)
   const [fly, setFly] = useState<EmpFlyFx | null>(null)
+  const [revealFx, setRevealFx] = useState<EmpRevealFx | null>(null)
   const [flyingOut, setFlyingOut] = useState<Set<string>>(() => new Set())
+  /** Cartas nuevas del mazo aún “en vuelo”: no pintarlas en la mano hasta que lleguen */
+  const [handHide, setHandHide] = useState(0)
   /** Oculta del mercado (optimistic); NO reinserta cartas → evita mercado con 4 */
   const [hiddenMarketIds, setHiddenMarketIds] = useState<string[]>([])
   const reaction = useMiniReaction(socket)
@@ -546,6 +556,35 @@ export function EmpaquetadosApp({
     }
   }
 
+  /** Carta grande en el centro con brillo (antes del vuelo al descarte / pendiente). */
+  function enqueueReveal(src: string, opts?: { ms?: number; title?: string }) {
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const ms = reduceMotion ? 450 : (opts?.ms ?? EMP_REVEAL_MS)
+    flyQueue.current.push(() => {
+      let finished = false
+      const done = () => {
+        if (finished) return
+        finished = true
+        setRevealFx(null)
+        flyBusy.current = false
+        runNextFly()
+      }
+      try {
+        closeInspect()
+        const id = `emp-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        setRevealFx({ id, src, ...(opts?.title ? { title: opts.title } : {}) })
+        flyTimers.current.push(globalThis.setTimeout(done, ms))
+        flyTimers.current.push(globalThis.setTimeout(done, ms + 900))
+      } catch (err) {
+        console.error('[empaquetados] enqueueReveal', err)
+        done()
+      }
+    })
+    runNextFly()
+  }
+
   /** Vuelo estilo Uno: mide ya, escala origen→destino, portal fixed, siempre limpia. */
   function launchFly(
     src: string,
@@ -583,6 +622,19 @@ export function EmpaquetadosApp({
       }
     })
     runNextFly()
+  }
+
+  function revealThenFly(
+    src: string,
+    fromEl: EmpFlyTarget,
+    toEl: EmpFlyTarget,
+    sizeEl: EmpFlyTarget,
+    ms: number,
+    onDone?: () => void,
+    revealOpts?: { title?: string; ms?: number },
+  ) {
+    enqueueReveal(src, revealOpts)
+    launchFly(src, fromEl, toEl, sizeEl, ms, onDone)
   }
 
   function setPendingRef(playerId: string, el: HTMLDivElement | null) {
@@ -638,16 +690,34 @@ export function EmpaquetadosApp({
     closeInspect()
   }, [emp?.phase, emp?.handTrim?.discardCount])
 
+  // Precarga las 64 cartas (+ reverso) para que mano/modales no parpadeen al abrir
+  useEffect(() => {
+    const urls = new Set<string>([EMP_CARD_BACK, ...EMPAQUETADOS_CARDS.map((c) => c.image)])
+    const loaders: HTMLImageElement[] = []
+    for (const url of urls) {
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = url
+      loaders.push(img)
+    }
+    return () => {
+      for (const img of loaders) img.src = ''
+    }
+  }, [])
+
   // Nueva sala: reset animaciones
   useEffect(() => {
     historyReady.current = false
     lastHistSeq.current = 0
     setHiddenMarketIds([])
     setFlyingOut(new Set())
+    setHandHide(0)
     setFly(null)
+    setRevealFx(null)
     clearFlyTimers()
     flyQueue.current = []
     flyBusy.current = false
+    prevHandLen.current = null
   }, [room?.roomId])
 
   // Rematch (historial reiniciado): no quedar con seq viejo ni ghosts
@@ -659,31 +729,44 @@ export function EmpaquetadosApp({
     historyReady.current = true
     setHiddenMarketIds([])
     setFlyingOut(new Set())
+    setHandHide(0)
     setFly(null)
+    setRevealFx(null)
+    prevHandLen.current = emp.myHand.length
   }, [emp?.history])
 
-  // Deal / robo a la mano (como Uno)
+  // Deal / robo a la mano (como Uno): oculta las nuevas hasta que termine el vuelo
   useEffect(() => {
     if (!emp) return
     const len = emp.myHand.length
     const prev = prevHandLen.current
+    if (prev == null) {
+      prevHandLen.current = len
+      return
+    }
     prevHandLen.current = len
-    if (prev == null) return
+    if (len < prev) {
+      setHandHide(0)
+      return
+    }
     if (len <= prev) return
     const gained = len - prev
-    const sizeEl = drawRef.current ?? handRef.current
+    // En Ruta Alternativa hay que ver/ descartar de inmediato
+    if (emp.phase === 'awaiting_hand_trim') {
+      setHandHide(0)
+      return
+    }
+    setHandHide(gained)
+    const flyMs = gained >= 3 ? 240 : 280
     for (let i = 0; i < gained; i++) {
-      const delay = i * 90
-      const t = globalThis.setTimeout(() => {
-        launchFly(
-          EMP_CARD_BACK,
-          drawRef.current,
-          handRef.current,
-          sizeEl,
-          gained >= 3 ? 240 : 280,
-        )
-      }, delay)
-      flyTimers.current.push(t)
+      launchFly(
+        EMP_CARD_BACK,
+        () => drawRef.current,
+        () => handRef.current,
+        () => drawRef.current ?? handRef.current,
+        flyMs,
+        () => setHandHide((h) => Math.max(0, h - 1)),
+      )
     }
   }, [emp?.myHand.length, emp?.phase])
 
@@ -733,87 +816,99 @@ export function EmpaquetadosApp({
     lastHistSeq.current = hist[hist.length - 1]!.seq
     const me = myIdEarly
 
-    // Elegir el evento más “visible” del lote; el resto no anima
-    const pick =
-      [...fresh].reverse().find((h) => {
-        if (!h.cardId || !h.actorId) return false
-        if (h.actorId === me && (h.action === 'take_package' || PLAY_ACTIONS.has(h.action))) {
-          return false
-        }
-        return (
-          h.action === 'take_package' ||
-          h.action === 'protect' ||
-          h.action === 'quick_reaction' ||
-          h.action === 'robbery_resolved' ||
-          h.action === 'loss_resolved' ||
-          h.action === 'deliver' ||
-          h.action === 'express_delivered' ||
-          PLAY_ACTIONS.has(h.action)
-        )
-      }) ?? null
+    // Encadenar TODAS las animaciones del lote (cola), para que el rival
+    // también vea Exprés / Extravío / Protección / Reacción, no solo el último evento.
+    for (const pick of fresh) {
+      if (!pick.cardId || !pick.actorId) continue
 
-    if (!pick?.cardId || !pick.actorId) return
-    // Protección / reacción: solo anima quien responde (optimistic). Evita crash en el rival.
-    if (pick.action === 'protect' || pick.action === 'quick_reaction') return
+      // Ya se animó en local (optimistic): no repetir para el actor
+      const selfOptimistic =
+        pick.actorId === me &&
+        (pick.action === 'take_package' ||
+          pick.action === 'event_market_take' ||
+          pick.action === 'protect' ||
+          pick.action === 'quick_reaction' ||
+          PLAY_ACTIONS.has(pick.action))
+      if (selfOptimistic) continue
 
-    const src = safeCard(pick.cardId)?.image
-    if (!src) return
-
-    try {
-      if (pick.action === 'take_package') {
-        launchFly(
-          src,
-          marketRef.current,
-          pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null),
-          null,
-          320,
-        )
-        return
-      }
-      if (pick.action === 'robbery_resolved' && pick.targetIds?.[0]) {
-        const victim = pick.targetIds[0]
-        launchFly(
-          src,
-          pendingSlotEl(victim, pendingRefs.current.get(victim) ?? null),
-          pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null),
-          null,
-          340,
-        )
-        return
-      }
-      if (pick.action === 'loss_resolved' && pick.targetIds?.[0]) {
-        launchFly(
-          src,
-          pendingSlotEl(pick.targetIds[0], pendingRefs.current.get(pick.targetIds[0]) ?? null),
-          discardRef.current,
-          null,
-          300,
-        )
-        return
-      }
-      if (pick.action === 'deliver' || pick.action === 'express_delivered') {
-        launchFly(
-          src,
-          pick.action === 'deliver'
-            ? pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null)
-            : marketRef.current,
-          discardRef.current,
-          null,
-          300,
-        )
-        return
-      }
-      // Jugada rival → al descarte
-      launchFly(
-        src,
+      const card = safeCard(pick.cardId)
+      const src = card?.image
+      if (!src) continue
+      const actorName =
+        emp.players.find((p) => p.id === pick.actorId)?.name?.trim() ||
+        (pick.actorId === me ? 'Tú' : 'Alguien')
+      const revealTitle =
+        pick.action === 'deliver' || pick.action === 'express_delivered'
+          ? `¡Entrega de ${actorName}!`
+          : card?.name
+      const fromPlayer =
         pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null) ??
-          document.querySelector(`[data-emp-player="${cssAttrEscape(pick.actorId)}"]`),
-        discardRef.current,
-        null,
-        280,
-      )
-    } catch (err) {
-      console.error('[empaquetados] history fly', err)
+        document.querySelector(`[data-emp-player="${cssAttrEscape(pick.actorId)}"]`)
+
+      try {
+        if (pick.action === 'take_package' || pick.action === 'event_market_take') {
+          launchFly(
+            src,
+            marketRef.current,
+            pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null),
+            null,
+            320,
+          )
+          continue
+        }
+        if (pick.action === 'robbery_resolved' && pick.targetIds?.[0]) {
+          const victim = pick.targetIds[0]
+          launchFly(
+            src,
+            pendingSlotEl(victim, pendingRefs.current.get(victim) ?? null),
+            pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null),
+            null,
+            340,
+          )
+          continue
+        }
+        if (pick.action === 'loss_resolved' && pick.targetIds?.[0]) {
+          launchFly(
+            src,
+            pendingSlotEl(pick.targetIds[0], pendingRefs.current.get(pick.targetIds[0]) ?? null),
+            discardRef.current,
+            null,
+            300,
+          )
+          continue
+        }
+        if (pick.action === 'deliver' || pick.action === 'express_delivered') {
+          revealThenFly(
+            src,
+            pick.action === 'deliver'
+              ? pendingSlotEl(pick.actorId, pendingRefs.current.get(pick.actorId) ?? null)
+              : marketRef.current,
+            discardRef.current,
+            null,
+            300,
+            undefined,
+            { title: revealTitle },
+          )
+          continue
+        }
+        if (
+          pick.action === 'protect' ||
+          pick.action === 'quick_reaction' ||
+          PLAY_ACTIONS.has(pick.action)
+        ) {
+          revealThenFly(
+            src,
+            fromPlayer,
+            discardRef.current,
+            null,
+            280,
+            undefined,
+            { title: revealTitle },
+          )
+        }
+      } catch (err) {
+        console.error('[empaquetados] history fly', err)
+      }
     }
   }, [emp?.history, myIdEarly])
 
@@ -918,8 +1013,10 @@ export function EmpaquetadosApp({
   let hint = 'Toca un paquete del mercado o una carta de tu mano.'
   if (finished) hint = iWon ? 'Llegaste a 12 monedas.' : `${winner?.name ?? 'Otro'} alcanzó 12 monedas.`
   else if (paused) hint = 'Esperando reconexión…'
-  else if (canRespond && respWin?.kind === 'protection') hint = 'Te atacan: usa Protección o deja pasar.'
-  else if (canRespond && respWin?.kind === 'quick_reaction') hint = 'Exprés en curso: usa Reacción Rápida o deja pasar.'
+  else if (canRespond && respWin?.kind === 'protection')
+    hint = 'Te atacan: toca una Protección de tu mano, o deja pasar.'
+  else if (canRespond && respWin?.kind === 'quick_reaction')
+    hint = 'Exprés en curso: toca una Reacción Rápida de tu mano, o deja pasar.'
   else if (trim?.canTrim)
     hint = `Elige ${trim.discardCount} carta${trim.discardCount === 1 ? '' : 's'} para descartar.`
   else if (mustTakeMarket) hint = 'El evento te obliga a tomar 1 paquete del mercado.'
@@ -941,9 +1038,10 @@ export function EmpaquetadosApp({
     cardId: string,
     opts?: { targetPlayerId?: string; targetPlayerIds?: string[]; targetPackageId?: string },
   ) {
-    const src = cardDef(cardId).image
+    const played = safeCard(cardId)
+    const src = played?.image ?? cardDef(cardId).image
     setFlyingOut((prev) => new Set(prev).add(cardId))
-    launchFly(
+    revealThenFly(
       src,
       () => cardEl(cardId) ?? handRef.current,
       () => discardRef.current,
@@ -956,6 +1054,7 @@ export function EmpaquetadosApp({
           return next
         })
       },
+      { title: played?.name },
     )
     socket.emit('empaquetadosPlay', { cardId, ...opts })
     clearUi()
@@ -1012,10 +1111,11 @@ export function EmpaquetadosApp({
       response: 'use',
       cardId,
     })
-    const src = safeCard(cardId)?.image
+    const played = safeCard(cardId)
+    const src = played?.image
     if (!src) return
     setFlyingOut((prev) => new Set(prev).add(cardId))
-    launchFly(
+    revealThenFly(
       src,
       () => cardEl(cardId) ?? handRef.current,
       () => discardRef.current,
@@ -1028,6 +1128,7 @@ export function EmpaquetadosApp({
           return next
         })
       },
+      { title: played?.name },
     )
   }
 
@@ -1115,6 +1216,18 @@ export function EmpaquetadosApp({
       document.body,
     )
 
+  const revealPortal =
+    revealFx &&
+    createPortal(
+      <div className="emp-reveal-backdrop" aria-live="polite">
+        <div className="emp-reveal" role="status" aria-label={revealFx.title ?? 'Carta jugada'}>
+          {revealFx.title ? <p className="emp-reveal-title">{revealFx.title}</p> : null}
+          <img className="emp-reveal-card" src={revealFx.src} alt="" draggable={false} />
+        </div>
+      </div>,
+      document.body,
+    )
+
   return (
     <div className="empaquetados mini-game">
       <MiniToolbar
@@ -1143,7 +1256,9 @@ export function EmpaquetadosApp({
       <EmpBoardGuard
         onReset={() => {
           setFly(null)
+          setRevealFx(null)
           setFlyingOut(new Set())
+          setHandHide(0)
           setHiddenMarketIds([])
           clearFlyTimers()
           flyQueue.current = []
@@ -1315,15 +1430,20 @@ export function EmpaquetadosApp({
               <p className="emp-hint">{hint}</p>
             </div>
             <div className="emp-hand" ref={handRef}>
-              {game.myHand
-                .filter((id) => !flyingOut.has(id))
-                .map((id) => {
+              {(() => {
+                const handIds = game.myHand.filter((id) => !flyingOut.has(id))
+                const visibleIds =
+                  handHide > 0
+                    ? handIds.slice(0, Math.max(0, handIds.length - handHide))
+                    : handIds
+                return visibleIds
+              })().map((id) => {
                 const card = safeCard(id)
                 if (!card) return null
                 const ctxSelected = ctx?.type === 'hand' && ctx.cardId === id
                 const selected = ctxSelected || trimIds.includes(id)
                 const canPlay =
-                  (myTurn && playable.has(id)) ||
+                  (myTurn && playable.has(id) && handHide === 0) ||
                   (canRespond && Boolean(respWin?.usableCardIds.includes(id))) ||
                   Boolean(trim?.canTrim)
                 const handActions: EmpCardAction[] | null =
@@ -1345,7 +1465,7 @@ export function EmpaquetadosApp({
                               kind: 'secondary' as const,
                               onClick: () => {
                                 setFlyingOut((prev) => new Set(prev).add(id))
-                                launchFly(
+                                revealThenFly(
                                   card.image,
                                   () => cardEl(id) ?? handRef.current,
                                   () => discardRef.current,
@@ -1358,6 +1478,7 @@ export function EmpaquetadosApp({
                                       return next
                                     })
                                   },
+                                  { title: card.name },
                                 )
                                 socket.emit('empaquetadosChange', { cardId: id })
                                 clearUi()
@@ -1407,45 +1528,36 @@ export function EmpaquetadosApp({
                 Descartar ({trimIds.length}/{trim.discardCount})
               </button>
             ) : canRespond && respWin ? (
-              <>
-                {respWin.usableCardIds[0] && (
-                  <button
-                    type="button"
-                    className="emp-btn primary"
-                    onClick={() => respondWithCard(respWin.usableCardIds[0]!)}
-                  >
-                    {respWin.kind === 'protection' ? 'Usar Protección' : 'Usar Reacción'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="emp-btn"
-                  onClick={() =>
-                    socket.emit('empaquetadosRespond', {
-                      windowId: respWin.id,
-                      response: 'pass',
-                    })
-                  }
-                >
-                  Dejar pasar
-                </button>
-              </>
+              <button
+                type="button"
+                className="emp-btn"
+                onClick={() =>
+                  socket.emit('empaquetadosRespond', {
+                    windowId: respWin.id,
+                    response: 'pass',
+                  })
+                }
+              >
+                Dejar pasar
+              </button>
             ) : (
               <>
-                {myTurn && game.canPass && (
-                  <button
-                    type="button"
-                    className="emp-btn primary"
-                    disabled={paused}
-                    onClick={() => setCtx({ type: 'pass' })}
-                  >
-                    Pasar turno
-                  </button>
-                )}
-                {targetPick && (
+                {targetPick ? (
                   <button type="button" className="emp-btn" onClick={clearUi}>
                     Cancelar
                   </button>
+                ) : (
+                  myTurn &&
+                  game.canPass && (
+                    <button
+                      type="button"
+                      className="emp-btn primary"
+                      disabled={paused}
+                      onClick={() => setCtx({ type: 'pass' })}
+                    >
+                      Pasar turno
+                    </button>
+                  )
                 )}
               </>
             )}
@@ -1545,26 +1657,29 @@ export function EmpaquetadosApp({
 
       {discardOpen && (
         <div className="emp-modal-backdrop" onClick={() => setDiscardOpen(false)}>
-          <div className="emp-modal emp-wide" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="emp-modal emp-wide emp-catalog-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3>
               Descartes ({game.actionDiscardIds.length + game.packageDiscardIds.length})
             </h3>
+            <p className="emp-catalog-hint">Mantén pulsada una carta para verla grande</p>
             {game.actionDiscardIds.length + game.packageDiscardIds.length === 0 ? (
               <p className="emp-hint">Aún no hay cartas en el descarte.</p>
             ) : (
-              <div className="emp-discard-grid">
+              <div className="emp-catalog">
                 {[...game.packageDiscardIds, ...game.actionDiscardIds].map((id, i) => {
                   const card = safeCard(id)
                   if (!card) return null
                   return (
-                    <div key={`${id}-${i}`} className="emp-discard-item" title={card.name}>
+                    <div key={`${id}-${i}`} className="emp-catalog-card" title={card.name}>
                       <EmpCardFace
                         card={card}
                         size="compact"
                         onInspectStart={() => openInspect(card, { hold: true })}
                         onInspectEnd={closeInspect}
                       />
-                      <span>{card.name}</span>
                     </div>
                   )
                 })}
@@ -1705,6 +1820,7 @@ export function EmpaquetadosApp({
 
       </EmpBoardGuard>
 
+      {revealPortal}
       {flyPortal}
 
       <MiniReactDock socket={socket} />

@@ -174,10 +174,10 @@ const EVENT_ROWS: ReadonlyArray<
 const REACTION_ROWS: ReadonlyArray<
   readonly [id: string, name: string, imageFile: string]
 > = [
-  ['reaction_01', 'Retén de Aduana', 'reaction_01_reten_de_aduana.jpg'],
-  ['reaction_02', 'Semáforo Rojo', 'reaction_02_semaforo_rojo.jpg'],
-  ['reaction_03', 'Tráfico Infernal', 'reaction_03_trafico_infernal.jpg'],
-  ['reaction_04', 'Inspección Sorpresa', 'reaction_04_inspeccion_sorpresa.jpg'],
+  ['reaction_01', 'Retén de Aduana', 'reaction_01_reten_de_aduana.webp'],
+  ['reaction_02', 'Semáforo Rojo', 'reaction_02_semaforo_rojo.webp'],
+  ['reaction_03', 'Tráfico Infernal', 'reaction_03_trafico_infernal.webp'],
+  ['reaction_04', 'Inspección Sorpresa', 'reaction_04_inspeccion_sorpresa.webp'],
 ]
 
 const TEXT_ROBBERY = 'Roba un paquete pendiente de otro jugador.'
@@ -198,7 +198,7 @@ function buildCatalog(): EmpCardDef[] {
       coins,
       effectId: 'deliver_next_turn',
       text: `Entrégalo al iniciar tu próximo turno y gana ${coins} ${coins === 1 ? 'moneda' : 'monedas'}.`,
-      image: `${ASSET_BASE}${id}.jpg`,
+      image: `${ASSET_BASE}${id}.webp`,
     })
   }
   const simple = (
@@ -216,7 +216,7 @@ function buildCatalog(): EmpCardDef[] {
         coins: null,
         effectId,
         text,
-        image: `${ASSET_BASE}${id}.jpg`,
+        image: `${ASSET_BASE}${id}.webp`,
       })
     }
   }
@@ -233,7 +233,7 @@ function buildCatalog(): EmpCardDef[] {
       coins: null,
       effectId,
       text,
-      image: `${ASSET_BASE}${id}.jpg`,
+      image: `${ASSET_BASE}${id}.webp`,
     })
   }
   for (const [id, name, imageFile] of REACTION_ROWS) {

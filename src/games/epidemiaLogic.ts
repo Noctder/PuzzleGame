@@ -29,6 +29,8 @@ export type EpiEvent = {
   targetPlayerId: string | null
   targetIndex: number | null
   effect: string
+  /** Descarte multi: todas las cartas (para animar una a una) */
+  discarded?: EpiCard[]
 } | null
 
 export type EpiOpponentView = {

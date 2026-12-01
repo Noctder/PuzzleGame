@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { WaitingRoom } from '../components/WaitingRoom'
 import type { AppSocket } from '../socket'
 import {
@@ -17,12 +18,34 @@ import {
   type EpiCard,
   type EpiSlot,
 } from './epidemiaLogic'
+import {
+  createCardFlyQueue,
+  type CardFlyFx,
+  type CardRevealFx,
+} from './cardFlyFx'
+import './cardFlyFx.css'
 import { MiniLobby } from './MiniLobby'
 import { MiniReactDock, MiniReactFloat, useMiniReaction } from './MiniReact'
 import { MiniToolbar } from './MiniToolbar'
 import { getStablePlayerId } from './playerId'
 import type { MiniRoomSnapshot } from './minitypes'
 import { useMiniResume } from './useMiniResume'
+
+function epiCardSrc(card: EpiCard): string {
+  return epiUserCardImage(card) ?? EPI_CARD_BACK_IMAGE
+}
+
+function epiCardEl(cardId: string): Element | null {
+  return document.querySelector(`[data-epi-card="${cardId}"]`)
+}
+
+function epiBodyEl(ownerId: string): Element | null {
+  return document.querySelector(`[data-epi-body="${ownerId}"]`)
+}
+
+function epiSlotEl(ownerId: string, index: number): Element | null {
+  return document.querySelector(`[data-epi-slot="${ownerId}-${index}"]`)
+}
 
 type Props = {
   socket: AppSocket
@@ -152,6 +175,8 @@ function BodyBoard({
   eventTargetId,
   eventIndex,
   ownerId,
+  /** Slots ocultos mientras vuela el órgano (`ownerId-index`) */
+  holdSlots,
   onFocus,
   onSlot,
 }: {
@@ -171,15 +196,20 @@ function BodyBoard({
   eventTargetId: string | null
   eventIndex: number | null
   ownerId: string
+  holdSlots?: Set<string>
   onFocus?: () => void
   onSlot: (side: 'mine' | 'opponent', index: number, ownerId: string) => void
 }) {
-  const healthy = body.filter((s) => s && !s.infected).length
+  const visibleBody = body.map((s, i) =>
+    holdSlots?.has(`${ownerId}-${i}`) ? null : s,
+  )
+  const healthy = visibleBody.filter((s) => s && !s.infected).length
   return (
     <section
       className={`epi-body-panel is-${side} ${compact ? 'is-compact' : ''} ${
         targetable ? 'is-targetable' : ''
       } ${focused ? 'is-focused' : ''}`}
+      data-epi-body={ownerId}
       aria-label={`Cuerpo de ${title}`}
       onClick={
         targetable && onFocus
@@ -211,19 +241,20 @@ function BodyBoard({
         <span>{healthy}/4 órganos sanos</span>
       </header>
       <div className="epi-body-grid">
-        {body.map((slot, index) => {
+        {visibleBody.map((slot, index) => {
+          const realSlot = body[index] ?? null
           let valid = false
           if (selectedCard && acceptSlots) {
             if (selectedCard.kind === 'treatment' && selectedCard.treatment === 'swap') {
               if (side === 'mine') {
-                valid = Boolean(slot)
-              } else if (slot && swapSourceColor) {
-                valid = slot.color === swapSourceColor
+                valid = Boolean(realSlot)
+              } else if (realSlot && swapSourceColor) {
+                valid = realSlot.color === swapSourceColor
               }
             } else if (side === 'mine') {
-              valid = epiCanHitSlot(selectedCard, slot, 'mine')
+              valid = epiCanHitSlot(selectedCard, realSlot, 'mine')
             } else {
-              valid = epiCanHitSlot(selectedCard, slot, 'opponent')
+              valid = epiCanHitSlot(selectedCard, realSlot, 'opponent')
             }
           }
           const hit = eventTargetId === ownerId && eventIndex === index
@@ -231,6 +262,7 @@ function BodyBoard({
             <button
               key={`${index}-${hit ? eventSeq : 'idle'}`}
               type="button"
+              data-epi-slot={`${ownerId}-${index}`}
               className={`epi-slot ${slot ? `slot-${slot.color}` : 'is-empty'} ${
                 slot?.infected ? 'is-infected' : ''
               } ${slot && slot.shields >= 2 ? 'is-immune' : ''} ${valid ? 'is-valid' : ''} ${
@@ -247,7 +279,7 @@ function BodyBoard({
               disabled={
                 targetable && !focused
                   ? false // permiten elegir rival tocando un slot
-                  : !slot && !valid
+                  : !realSlot && !valid
               }
               aria-label={
                 slot
@@ -297,7 +329,34 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   const [discardIds, setDiscardIds] = useState<string[]>([])
   const [rulesOpen, setRulesOpen] = useState(false)
   const [cardsOpen, setCardsOpen] = useState(false)
+  const [fly, setFly] = useState<CardFlyFx | null>(null)
+  const [revealFx, setRevealFx] = useState<CardRevealFx | null>(null)
+  /** Cartas jugadas/descartadas aún en vuelo: no pintarlas en la mano */
+  const [flyingOut, setFlyingOut] = useState<Set<string>>(() => new Set())
+  /** Cartas nuevas del mazo aún en vuelo: ocultarlas hasta que lleguen */
+  const [handHide, setHandHide] = useState(0)
+  /** Órganos ya en estado pero ocultos hasta que termine el vuelo (`ownerId-index`) */
+  const [bodyHold, setBodyHold] = useState<Set<string>>(() => new Set())
+  /**
+   * Tope de descarte durante la animación multi-carta.
+   * `undefined` = usar el del servidor; si hay valor, congelamos y vamos revelando.
+   */
+  const [discardFxTop, setDiscardFxTop] = useState<EpiCard | null | undefined>(undefined)
   const handRef = useRef<HTMLDivElement>(null)
+  const deckRef = useRef<HTMLSpanElement>(null)
+  const discardRef = useRef<HTMLDivElement>(null)
+  const rivalHandRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const prevHandIds = useRef<string[] | null>(null)
+  const prevDiscardTop = useRef<EpiCard | null>(null)
+  const lastEventSeq = useRef(0)
+  const eventReady = useRef(false)
+  const selfAnimSeq = useRef(0)
+  const flyApi = useRef(
+    createCardFlyQueue({
+      setFly,
+      setReveal: setRevealFx,
+    }),
+  )
   const [handScroll, setHandScroll] = useState({ left: false, right: false })
   const reaction = useMiniReaction(socket)
 
@@ -306,6 +365,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     socket.on('miniRoomUpdated', onUpdate)
     return () => {
       socket.off('miniRoomUpdated', onUpdate)
+      flyApi.current.clearAll()
     }
   }, [socket])
 
@@ -315,6 +375,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
   const turnKey = epi?.turnPlayerId ?? ''
   const eventSeq = epi?.lastEvent?.seq ?? 0
   const handLen = epi?.myHand.length ?? 0
+  const myIdEarly = getStablePlayerId()
 
   useEffect(() => {
     setSelectedId(null)
@@ -323,6 +384,181 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
     setDiscardMode(false)
     setDiscardIds([])
   }, [turnKey, eventSeq])
+
+  // Nueva sala: reset animaciones
+  useEffect(() => {
+    eventReady.current = false
+    lastEventSeq.current = 0
+    selfAnimSeq.current = 0
+    prevHandIds.current = null
+    setFlyingOut(new Set())
+    setHandHide(0)
+    setBodyHold(new Set())
+    setDiscardFxTop(undefined)
+    prevDiscardTop.current = null
+    flyApi.current.clearAll()
+  }, [room?.roomId])
+
+  // Tope estable del descarte (no pisar mientras animamos un lote)
+  useEffect(() => {
+    if (discardFxTop !== undefined) return
+    prevDiscardTop.current = epi?.discardTop ?? null
+  }, [epi?.discardTop, discardFxTop])
+
+  function holdBodySlot(ownerId: string, index: number) {
+    const key = `${ownerId}-${index}`
+    setBodyHold((prev) => new Set(prev).add(key))
+    return key
+  }
+
+  function releaseBodySlot(key: string) {
+    setBodyHold((prev) => {
+      if (!prev.has(key)) return prev
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+  }
+
+  // Deal / robo a la mano (hasta 5): oculta nuevas hasta que termine el vuelo
+  useEffect(() => {
+    if (!epi) return
+    const ids = epi.myHand.map((c) => c.id)
+    const prev = prevHandIds.current
+    if (prev == null) {
+      prevHandIds.current = ids
+      if (ids.length > 0) {
+        const gained = ids.length
+        setHandHide(gained)
+        const flyMs = gained >= 3 ? 220 : 280
+        for (let i = 0; i < gained; i++) {
+          flyApi.current.launchFly(
+            EPI_CARD_BACK_IMAGE,
+            () => deckRef.current,
+            () => handRef.current,
+            flyMs,
+            () => setHandHide((h) => Math.max(0, h - 1)),
+          )
+        }
+      }
+      return
+    }
+    const prevSet = new Set(prev)
+    const gainedIds = ids.filter((id) => !prevSet.has(id))
+    prevHandIds.current = ids
+    if (gainedIds.length === 0) {
+      if (ids.length < prev.length) setHandHide(0)
+      return
+    }
+    const gained = gainedIds.length
+    setHandHide((h) => h + gained)
+    const flyMs = gained >= 3 ? 220 : 280
+    for (let i = 0; i < gained; i++) {
+      flyApi.current.launchFly(
+        EPI_CARD_BACK_IMAGE,
+        () => deckRef.current,
+        () => handRef.current,
+        flyMs,
+        () => setHandHide((h) => Math.max(0, h - 1)),
+      )
+    }
+  }, [epi?.myHand])
+
+  // Si el servidor ya quitó la carta, no dejarla atrapada fuera de la mano
+  useEffect(() => {
+    if (!epi) return
+    const hand = new Set(epi.myHand.map((c) => c.id))
+    setFlyingOut((prev) => {
+      if (prev.size === 0) return prev
+      let changed = false
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (hand.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [epi?.myHand])
+
+  // Rival jugó: reveal + vuelo (propias ya se animaron en local)
+  useEffect(() => {
+    if (!epi) return
+    const ev = epi.lastEvent
+    if (!ev) {
+      lastEventSeq.current = 0
+      eventReady.current = true
+      return
+    }
+    if (!eventReady.current) {
+      lastEventSeq.current = ev.seq
+      eventReady.current = true
+      return
+    }
+    if (ev.seq <= lastEventSeq.current) return
+    lastEventSeq.current = ev.seq
+    if (ev.seq <= selfAnimSeq.current) return
+    if (ev.playerId === myIdEarly) return
+
+    const src = epiCardSrc(ev.card)
+    const actorName =
+      room?.players.find((p) => p.id === ev.playerId)?.name?.trim() || 'Rival'
+    const showActor = (epi.opponents?.length ?? 0) >= 2
+    const fromRival = () =>
+      rivalHandRefs.current.get(ev.playerId) ?? deckRef.current
+    if (ev.effect === 'discard') {
+      const pile = ev.discarded?.length ? ev.discarded : [ev.card]
+      // Congela el tope anterior y revela cada carta al aterrizar
+      setDiscardFxTop(prevDiscardTop.current)
+      let left = pile.length
+      for (const card of pile) {
+        flyApi.current.launchFly(
+          epiCardSrc(card),
+          fromRival,
+          () => discardRef.current,
+          500,
+          () => {
+            setDiscardFxTop(card)
+            left -= 1
+            if (left <= 0) {
+              prevDiscardTop.current = card
+              setDiscardFxTop(undefined)
+            }
+          },
+        )
+      }
+      return
+    }
+
+    const isOrgan = ev.card.kind === 'organ' || ev.effect === 'organ'
+    let holdKey: string | null = null
+    if (isOrgan && ev.targetIndex != null) {
+      holdKey = holdBodySlot(ev.playerId, ev.targetIndex)
+    }
+    const toEl = () => {
+      if (isOrgan && ev.targetIndex != null) {
+        return (
+          epiSlotEl(ev.playerId, ev.targetIndex) ??
+          epiBodyEl(ev.playerId) ??
+          discardRef.current
+        )
+      }
+      return discardRef.current
+    }
+
+    flyApi.current.revealThenFly(
+      src,
+      fromRival,
+      toEl,
+      300,
+      () => {
+        if (holdKey) releaseBodySlot(holdKey)
+      },
+      {
+        title: epiCardTitle(ev.card),
+        ...(showActor ? { actor: actorName } : {}),
+      },
+    )
+  }, [epi?.lastEvent, myIdEarly, room?.players])
 
   useEffect(() => {
     const el = handRef.current
@@ -426,10 +662,12 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
       discardIds.length === 0
         ? 'Toca todas las cartas que quieras descartar; al terminar tu turno robarás hasta tener 5.'
         : `Descartarás ${discardIds.length} ${discardIds.length === 1 ? 'carta' : 'cartas'}. Pulsa «Terminar turno» para robar hasta tener 5.`
-  } else if (selected && needsRival && isTrio && !targetRivalId) {
-    hint = instantRivalPlay
+  } else if (selected && needsRival && instantRivalPlay) {
+    hint = isTrio && !targetRivalId
       ? 'Elige a quién afectar: toca el panel del rival.'
-      : 'Elige a quién atacar: toca el panel o el cuerpo del rival.'
+      : 'Toca el panel del rival para confirmar y jugar la carta.'
+  } else if (selected && needsRival && isTrio && !targetRivalId) {
+    hint = 'Elige a quién atacar: toca el panel o el cuerpo del rival.'
   } else if (selected?.kind === 'treatment' && selected.treatment === 'swap') {
     hint =
       swapSource === null
@@ -452,11 +690,85 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
 
   function confirmDiscard() {
     if (discardIds.length === 0) return
-    socket.emit('epiDiscard', { cardIds: discardIds })
+    const ids = [...discardIds]
+    const cards = ids
+      .map((id) => epi?.myHand.find((c) => c.id === id))
+      .filter((c): c is EpiCard => Boolean(c))
+    setFlyingOut((prev) => {
+      const next = new Set(prev)
+      for (const id of ids) next.add(id)
+      return next
+    })
+    // Marca para no re-animar el lastEvent propio de descarte
+    selfAnimSeq.current = Math.max(selfAnimSeq.current, eventSeq + 1)
+    // Congela el tope actual; cada aterrizaje revela esa carta en el descarte
+    setDiscardFxTop(prevDiscardTop.current ?? epi?.discardTop ?? null)
+    let left = cards.length
+    for (const card of cards) {
+      flyApi.current.launchFly(
+        epiCardSrc(card),
+        () => epiCardEl(card.id) ?? handRef.current,
+        () => discardRef.current,
+        500,
+        () => {
+          setDiscardFxTop(card)
+          setFlyingOut((prev) => {
+            const next = new Set(prev)
+            next.delete(card.id)
+            return next
+          })
+          left -= 1
+          if (left <= 0) {
+            prevDiscardTop.current = card
+            setDiscardFxTop(undefined)
+          }
+        },
+      )
+    }
+    socket.emit('epiDiscard', { cardIds: ids })
     clearSelection()
   }
 
   function play(card: EpiCard, targetPlayerId?: string, targetIndex?: number, sourceIndex?: number) {
+    const src = epiCardSrc(card)
+    const actor = isTrio && me?.name?.trim() ? me.name.trim() : undefined
+    // Predice el slot vacío donde caerá el órgano (mismo criterio que el servidor)
+    const organSlotIdx =
+      card.kind === 'organ' && epi
+        ? epi.myBody.findIndex((s) => s === null)
+        : -1
+    let holdKey: string | null = null
+    if (card.kind === 'organ' && organSlotIdx >= 0) {
+      holdKey = holdBodySlot(myId, organSlotIdx)
+    }
+    // Órgano → slot concreto; el resto (tras el brillo) → descarte
+    const toEl = () => {
+      if (card.kind === 'organ') {
+        const idx = organSlotIdx >= 0 ? organSlotIdx : targetIndex
+        if (idx != null && idx >= 0) {
+          return epiSlotEl(myId, idx) ?? epiBodyEl(myId) ?? discardRef.current
+        }
+        return epiBodyEl(myId) ?? discardRef.current
+      }
+      return discardRef.current
+    }
+    setFlyingOut((prev) => new Set(prev).add(card.id))
+    selfAnimSeq.current = Math.max(selfAnimSeq.current, eventSeq + 1)
+    flyApi.current.revealThenFly(
+      src,
+      () => epiCardEl(card.id) ?? handRef.current,
+      toEl,
+      320,
+      () => {
+        if (holdKey) releaseBodySlot(holdKey)
+        setFlyingOut((prev) => {
+          const next = new Set(prev)
+          next.delete(card.id)
+          return next
+        })
+      },
+      { title: epiCardTitle(card), ...(actor ? { actor } : {}) },
+    )
     socket.emit('epiPlay', { cardId: card.id, targetPlayerId, targetIndex, sourceIndex })
     clearSelection()
   }
@@ -496,13 +808,11 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
         card.treatment === 'negligence' ||
         card.treatment === 'donation')
     ) {
-      if (!isTrio && singleOpp) {
-        play(card, singleOpp.id)
-        return
-      }
+      // Nunca jugar al primer toque: primero seleccionar, luego confirmar en el rival
+      // (evita disparar el reveal solo por tocar la carta).
       setSelectedId(card.id)
       setSwapSource(null)
-      setTargetRivalId(null)
+      setTargetRivalId(isTrio ? null : singleOpp?.id ?? null)
       return
     }
     setSelectedId(card.id)
@@ -596,7 +906,9 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
           <div className={`epi-rivals-row ${isTrio ? 'is-duo' : 'is-solo'}`}>
             {opponents.map((opp) => {
               const info = playersById.get(opp.id)
-              const targeting = Boolean(myTurn && needsRival && isTrio)
+              const targeting = Boolean(
+                myTurn && selected && (instantRivalPlay || (needsRival && isTrio)),
+              )
               return (
                 <div key={opp.id} className="epi-rival-col">
                   <BodyBoard
@@ -617,11 +929,16 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                     eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
                     eventIndex={epi.lastEvent?.targetIndex ?? null}
                     ownerId={opp.id}
+                    holdSlots={bodyHold}
                     onFocus={() => focusRival(opp.id)}
                     onSlot={clickSlot}
                   />
                   <div
                     className="epi-opponent-hand"
+                    ref={(el) => {
+                      if (el) rivalHandRefs.current.set(opp.id, el)
+                      else rivalHandRefs.current.delete(opp.id)
+                    }}
                     aria-label={`Cartas de ${info?.name ?? 'rival'}: ${opp.handCount}`}
                   >
                     {Array.from({ length: Math.min(opp.handCount, 8) }).map((_, i) => (
@@ -646,43 +963,36 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
           <section className="epi-center" aria-live="polite">
             <div className="epi-piles">
               <div className="epi-pile">
-                <span className="epi-deck-card" aria-hidden>
+                <span className="epi-deck-card" aria-hidden ref={deckRef}>
                   <img src={EPI_CARD_BACK_IMAGE} alt="" draggable={false} />
                 </span>
                 <span>Mazo</span>
               </div>
-              <div className="epi-pile">
-                {epi.discardTop ? (
-                  <div key={eventSeq} className="epi-discard-pop">
-                    <EpiCardView card={epi.discardTop} compact />
-                  </div>
-                ) : (
-                  <span className="epi-deck-card is-empty" aria-hidden>
-                    ·
-                  </span>
-                )}
+              <div className="epi-pile" ref={discardRef}>
+                {(() => {
+                  const shown =
+                    discardFxTop !== undefined ? discardFxTop : epi.discardTop
+                  return shown ? (
+                    <div key={shown.id} className="epi-discard-pop">
+                      <EpiCardView card={shown} compact />
+                    </div>
+                  ) : (
+                    <span className="epi-deck-card is-empty" aria-hidden>
+                      ·
+                    </span>
+                  )
+                })()}
                 <span>Descarte</span>
               </div>
             </div>
             <p className="epi-scoreline">{scoreParts.join(' · ')}</p>
             <div className="epi-action-slot">
               <MiniReactFloat reaction={reaction} />
-              <p className="epi-action">{epi.lastAction ?? 'Que empiece el brote.'}</p>
+              {!finished && (
+                <p className="epi-action">{epi.lastAction ?? 'Que empiece el brote.'}</p>
+              )}
             </div>
-            <p className={`epi-hint ${myTurn ? 'is-turn' : ''}`}>{hint}</p>
-            {finished && (
-              <div className="epi-finish">
-                <strong>{iWon ? '🏆 ¡Ganaste!' : '🦠 Fin del brote'}</strong>
-                <span>
-                  {iWon
-                    ? 'Tu cuerpo quedó completo y sano.'
-                    : `${winner?.name ?? 'Otro jugador'} completó su cuerpo primero.`}
-                </span>
-                <button type="button" className="primary" onClick={() => socket.emit('epiRematch')}>
-                  Revancha
-                </button>
-              </div>
-            )}
+            {!finished && <p className={`epi-hint ${myTurn ? 'is-turn' : ''}`}>{hint}</p>}
           </section>
 
           <BodyBoard
@@ -697,6 +1007,7 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
             eventTargetId={epi.lastEvent?.targetPlayerId ?? null}
             eventIndex={epi.lastEvent?.targetIndex ?? null}
             ownerId={myId}
+            holdSlots={bodyHold}
             onSlot={clickSlot}
           />
 
@@ -768,7 +1079,12 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                 role="group"
                 aria-label={`Tu mano, ${epi.myHand.length} cartas`}
               >
-                {epi.myHand.map((card, i) => {
+                {(() => {
+                  const kept = epi.myHand.filter((c) => !flyingOut.has(c.id))
+                  const visible =
+                    handHide > 0 ? kept.slice(0, Math.max(0, kept.length - handHide)) : kept
+                  return visible
+                })().map((card, i) => {
                   const alreadyOrgan =
                     card.kind === 'organ' && card.color && card.color !== 'wild'
                       ? epiHasColor(epi.myBody, card.color)
@@ -780,8 +1096,9 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
                     <button
                       key={card.id}
                       type="button"
+                      data-epi-card={card.id}
                       className={`epi-hand-card ${selectedId === card.id ? 'is-selected' : ''} ${isDiscardSelected ? 'is-discard-selected' : ''} ${alreadyOrgan ? 'is-blocked' : ''} ${isSpecialCard ? 'has-special' : ''}`}
-                      style={{ '--i': i } as React.CSSProperties}
+                      style={{ '--i': i } as CSSProperties}
                       disabled={!myTurn || finished}
                       onClick={() => clickCard(card)}
                       aria-pressed={discardMode ? isDiscardSelected : selectedId === card.id}
@@ -811,6 +1128,102 @@ export function EpidemiaApp({ socket, connected, onBack, initialRoom, initialPla
       )}
 
       {epi && <MiniReactDock socket={socket} />}
+
+      {finished &&
+        createPortal(
+          <div
+            className={`epi-victory ${iWon ? 'is-win' : 'is-lose'}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="epi-victory-title"
+          >
+            <div className="epi-victory-card">
+              <p className="epi-victory-eyebrow">{iWon ? 'Cuerpo completo' : 'Fin del brote'}</p>
+              <div className="epi-victory-badge" aria-hidden>
+                {iWon ? '🧬' : '🦠'}
+              </div>
+              <h2 id="epi-victory-title" className="epi-victory-title">
+                {iWon ? '¡Ganaste!' : `${winner?.name ?? 'Otro'} ganó`}
+              </h2>
+              <p className="epi-victory-note">
+                {iWon
+                  ? 'Tus 4 órganos quedaron sanos. El brote no pudo contigo.'
+                  : `${winner?.name ?? 'Otro jugador'} completó su cuerpo primero.`}
+              </p>
+              <div className="epi-victory-scores" aria-label="Marcador">
+                <span>
+                  Tú <strong>{epi?.scores[myId] ?? 0}</strong>
+                </span>
+                {opponents.map((o) => (
+                  <span key={o.id}>
+                    {playersById.get(o.id)?.name ?? 'Rival'}{' '}
+                    <strong>{epi?.scores[o.id] ?? 0}</strong>
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="epi-victory-cta"
+                onClick={() => socket.emit('epiRematch')}
+              >
+                Revancha
+              </button>
+              <button type="button" className="epi-victory-leave" onClick={onBack}>
+                Volver al menú
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {fly &&
+        createPortal(
+          <img
+            key={fly.id}
+            className="card-fly"
+            src={fly.src}
+            alt=""
+            draggable={false}
+            style={
+              {
+                ['--fx' as string]: `${fly.from.x}px`,
+                ['--fy' as string]: `${fly.from.y}px`,
+                ['--tx' as string]: `${fly.to.x}px`,
+                ['--ty' as string]: `${fly.to.y}px`,
+                ['--fw' as string]: `${fly.from.w}px`,
+                ['--fh' as string]: `${fly.from.h}px`,
+                ['--tw' as string]: `${fly.to.w}px`,
+                ['--th' as string]: `${fly.to.h}px`,
+                animationDuration: `${fly.ms}ms`,
+              } as CSSProperties
+            }
+          />,
+          document.body,
+        )}
+
+      {revealFx &&
+        createPortal(
+          <div className="card-reveal-backdrop" aria-live="polite">
+            <div
+              className="card-reveal"
+              role="status"
+              aria-label={
+                revealFx.actor && revealFx.title
+                  ? `${revealFx.actor} activó ${revealFx.title}`
+                  : (revealFx.title ?? 'Carta jugada')
+              }
+            >
+              {revealFx.actor ? (
+                <p className="card-reveal-actor">
+                  <span className="card-reveal-actor-label">Activó</span> {revealFx.actor}
+                </p>
+              ) : null}
+              {revealFx.title ? <p className="card-reveal-title">{revealFx.title}</p> : null}
+              <img className="card-reveal-card" src={revealFx.src} alt="" draggable={false} />
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {cardsOpen && (
         <div

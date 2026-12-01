@@ -1,0 +1,169 @@
+/* Revelado central + carta volando (portal fixed; compartido Empaquetados/Epidemia) */
+
+.card-reveal-backdrop {
+  position: fixed !important;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  pointer-events: none !important;
+  background: rgba(4, 6, 20, 0.52);
+  backdrop-filter: blur(5px) saturate(1.05);
+  animation: card-reveal-fade 0.18s ease-out;
+}
+
+.card-reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  animation: card-reveal-in 0.2s ease-out;
+}
+
+.card-reveal-actor {
+  margin: 0;
+  padding: 0.22rem 0.75rem;
+  border-radius: 999px;
+  border: 1.5px solid rgba(120, 210, 255, 0.75);
+  background: linear-gradient(180deg, rgba(28, 48, 110, 0.94), rgba(14, 22, 58, 0.92));
+  color: #dff6ff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  max-width: min(88vw, 18rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-reveal-actor-label {
+  opacity: 0.78;
+  font-weight: 750;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  margin-right: 0.2rem;
+}
+
+.card-reveal-title {
+  margin: 0;
+  padding: 0.28rem 0.85rem;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 210, 110, 0.7);
+  background: linear-gradient(180deg, rgba(40, 28, 90, 0.92), rgba(18, 16, 48, 0.9));
+  color: #ffe9a8;
+  font-size: 0.92rem;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.card-reveal-card {
+  width: min(54vw, 15.5rem);
+  height: auto;
+  aspect-ratio: 5 / 7;
+  object-fit: contain;
+  border-radius: 0.7rem;
+  filter:
+    drop-shadow(0 0 14px rgba(255, 220, 120, 0.9))
+    drop-shadow(0 0 34px rgba(110, 190, 255, 0.55))
+    drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
+  animation: card-reveal-glow 1.8s ease-in-out;
+}
+
+@keyframes card-reveal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes card-reveal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes card-reveal-glow {
+  0% {
+    transform: scale(0.92);
+    filter:
+      drop-shadow(0 0 8px rgba(255, 220, 120, 0.45))
+      drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
+  }
+  45% {
+    transform: scale(1.04);
+    filter:
+      drop-shadow(0 0 22px rgba(255, 230, 140, 1))
+      drop-shadow(0 0 48px rgba(120, 200, 255, 0.75))
+      drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
+  }
+  100% {
+    transform: scale(1);
+    filter:
+      drop-shadow(0 0 14px rgba(255, 220, 120, 0.85))
+      drop-shadow(0 0 28px rgba(110, 190, 255, 0.45))
+      drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
+  }
+}
+
+.card-fly {
+  position: fixed !important;
+  z-index: 9999;
+  left: var(--fx, 0);
+  top: var(--fy, 0);
+  width: var(--fw, 72px);
+  height: var(--fh, 100px);
+  margin: 0;
+  object-fit: cover;
+  border-radius: 0.45rem;
+  pointer-events: none !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  animation: card-fly-move 0.32s ease-in-out forwards;
+}
+
+@keyframes card-fly-move {
+  0% {
+    left: var(--fx, 0);
+    top: var(--fy, 0);
+    width: var(--fw, 72px);
+    height: var(--fh, 100px);
+    transform: translate(-50%, -50%) rotate(-4deg);
+    opacity: 1;
+  }
+  100% {
+    left: var(--tx, 0);
+    top: var(--ty, 0);
+    width: var(--tw, 40px);
+    height: var(--th, 56px);
+    transform: translate(-50%, -50%) rotate(2deg);
+    opacity: 0.98;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-reveal-backdrop,
+  .card-reveal,
+  .card-reveal-card {
+    animation: none;
+  }
+
+  .card-fly {
+    animation: none;
+    left: var(--tx, 0);
+    top: var(--ty, 0);
+    width: var(--tw, 40px);
+    height: var(--th, 56px);
+    opacity: 0;
+  }
+}

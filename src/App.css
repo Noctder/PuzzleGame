@@ -4162,12 +4162,36 @@
 
 .code-btn {
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.code-btn:hover {
+.code-btn:hover,
+.code-btn:focus-visible {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(154, 208, 255, 0.4);
+  outline: none;
+}
+
+.code-btn:active,
+.code-btn.is-copied {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: rgba(134, 239, 172, 0.55);
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.25);
+}
+
+.waiting-copy-btn {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+  touch-action: manipulation;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.1rem;
 }
 
 .muted {
@@ -7310,20 +7334,192 @@
   font-weight: 700;
 }
 
-.epi-finish {
+/* Modal de victoria / derrota (overlay fixed, no empuja el tablero) */
+.epi-victory {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
   display: grid;
-  justify-items: center;
-  gap: 0.35rem;
-  width: min(420px, 92vw);
-  padding: 0.75rem;
-  border: 1px solid rgba(253, 230, 138, 0.35);
-  border-radius: 16px;
-  background: rgba(0, 0, 0, 0.35);
+  place-items: center;
+  padding: 1rem;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 40%, rgba(16, 185, 129, 0.18), transparent 60%),
+    rgba(2, 12, 10, 0.72);
+  backdrop-filter: blur(8px) saturate(1.08);
+  animation: epi-victory-fade 0.22s ease-out;
 }
 
-.epi-finish .primary {
-  width: auto;
-  min-width: 180px;
+.epi-victory-card {
+  width: min(22.5rem, calc(100vw - 2rem));
+  padding: 1.35rem 1.25rem 1.15rem;
+  border-radius: 1.25rem;
+  border: 1.5px solid rgba(134, 239, 172, 0.45);
+  background:
+    linear-gradient(165deg, rgba(12, 48, 40, 0.97), rgba(8, 20, 28, 0.98));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+    0 22px 50px rgba(0, 0, 0, 0.5),
+    0 0 40px rgba(16, 185, 129, 0.18);
+  text-align: center;
+  color: #ecfdf5;
+  animation: epi-victory-pop 0.28s ease-out;
+}
+
+.epi-victory.is-win .epi-victory-card {
+  border-color: rgba(250, 204, 21, 0.55);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+    0 22px 50px rgba(0, 0, 0, 0.5),
+    0 0 48px rgba(250, 204, 21, 0.22);
+}
+
+.epi-victory.is-lose .epi-victory-card {
+  border-color: rgba(244, 114, 182, 0.45);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+    0 22px 50px rgba(0, 0, 0, 0.5),
+    0 0 40px rgba(244, 114, 182, 0.16);
+}
+
+.epi-victory-eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #86efac;
+}
+
+.epi-victory.is-win .epi-victory-eyebrow {
+  color: #fde68a;
+}
+
+.epi-victory.is-lose .epi-victory-eyebrow {
+  color: #f9a8d4;
+}
+
+.epi-victory-badge {
+  font-size: 2.4rem;
+  line-height: 1;
+  margin: 0.15rem 0 0.45rem;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}
+
+.epi-victory-title {
+  margin: 0 0 0.45rem;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: clamp(1.55rem, 5vw, 1.95rem);
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.4);
+}
+
+.epi-victory.is-win .epi-victory-title {
+  color: #fef9c3;
+}
+
+.epi-victory.is-lose .epi-victory-title {
+  color: #fce7f3;
+}
+
+.epi-victory-note {
+  margin: 0 0 0.9rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: #b6d4cb;
+}
+
+.epi-victory-scores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 0.65rem;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.75rem;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.epi-victory-scores strong {
+  color: #fff;
+  font-weight: 850;
+}
+
+.epi-victory-cta {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: 0.85rem;
+  padding: 0.75rem 1rem;
+  font: inherit;
+  font-weight: 850;
+  cursor: pointer;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #052e1c;
+  box-shadow: 0 8px 0 rgba(6, 78, 40, 0.55);
+}
+
+.epi-victory.is-win .epi-victory-cta {
+  background: linear-gradient(180deg, #fde047, #eab308);
+  color: #422006;
+  box-shadow: 0 8px 0 rgba(113, 63, 18, 0.45);
+}
+
+.epi-victory-cta:hover {
+  filter: brightness(1.05);
+}
+
+.epi-victory-cta:active {
+  transform: translateY(2px);
+  box-shadow: 0 5px 0 rgba(6, 78, 40, 0.55);
+}
+
+.epi-victory-leave {
+  appearance: none;
+  margin-top: 0.55rem;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.epi-victory-leave:hover {
+  color: #e2e8f0;
+}
+
+@keyframes epi-victory-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes epi-victory-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .epi-victory,
+  .epi-victory-card {
+    animation: none;
+  }
 }
 
 .epi-hand-zone {

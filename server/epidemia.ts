@@ -125,7 +125,15 @@ export function publicEpidemia(state: EpiState, viewerId: string): EpiPublicStat
     winnerId: state.winnerId,
     scores: { ...state.scores },
     lastAction: state.lastAction,
-    lastEvent: state.lastEvent ? { ...state.lastEvent, card: { ...state.lastEvent.card } } : null,
+    lastEvent: state.lastEvent
+      ? {
+          ...state.lastEvent,
+          card: { ...state.lastEvent.card },
+          ...(state.lastEvent.discarded
+            ? { discarded: state.lastEvent.discarded.map((c) => ({ ...c })) }
+            : {}),
+        }
+      : null,
   }
 }
 
@@ -436,11 +444,12 @@ export function applyEpiDiscard(
     targetPlayerId: null,
     targetIndex: null,
     effect: 'discard',
+    discarded: discarded.map((c) => ({ ...c })),
   }
   state.lastAction =
     discarded.length === 1
       ? `Descartó ${epiCardTitle(last)}`
-      : `Descartó ${discarded.length} cartas`
+      : `Descartó ${discarded.length} cartas: ${discarded.map((c) => epiCardTitle(c)).join(', ')}`
   drawCards(state, playerId, Math.max(0, 5 - (state.hands[playerId]?.length ?? 0)))
   const next = nextSeat(state, playerId)
   if (next) state.turnPlayerId = next
